@@ -1,0 +1,5 @@
+method,lead,decisions,invalid_replies,decisions_with_invalid_reply,fallbacks,clipped_to_pool_limits,below_range_low,above_range_high,changed_over_50pct,reasons_flagged,lessons,lessons_flagged,lead_time_rule_ok,avg_seconds_per_decision
+llm_agent,1,360,0,0,0,0,0,27,21,16,0,0,True,0.9402491185400221
+llm_agent_learning,1,360,0,0,0,0,5,44,27,3,283,112,True,1.8555764721499548
+llm_agent_learning,2,360,0,0,0,3,3,47,28,2,262,158,True,1.8244292702939775
+llm_agent_learning,3,360,0,0,0,0,4,56,30,2,269,127,True,1.827497394217385
