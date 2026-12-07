@@ -65,6 +65,10 @@ def gpus_from_demand(demand, capacity, pool_max, min_gpus=1):
     return clip_to_pool(np.ceil(np.asarray(demand, dtype=float) / capacity), pool_max, min_gpus).astype(int)
 
 
+# How many times each lead-time check has passed in this process (used by the sanity check)
+LEAD_CHECKS_PASSED = {}
+
+
 def check_lead_time(target_hour, lead, latest_hour_used, what=""):
     """The key rule: a decision for hour t is made at t - lead, so it may
     only use information from hours <= t - lead. Works on single numbers or arrays."""
@@ -75,6 +79,7 @@ def check_lead_time(target_hour, lead, latest_hour_used, what=""):
         f"lead-time leak {what}: lead {lead}, first bad target "
         f"{np.broadcast_to(target_hour, ok.shape)[~ok][0]}"
     )
+    LEAD_CHECKS_PASSED[what] = LEAD_CHECKS_PASSED.get(what, 0) + ok.size
 
 
 def test_hours(cfg):
