@@ -24,7 +24,12 @@ Run from the project root:
 Outputs:
     data/processed/ranges.csv         ranges around the chosen forecaster
     data/processed/ranges_naive.csv   same for seasonal naive (robustness check)
-    results/range_coverage.csv        test coverage and average margin, fixed vs adaptive
+    results/range_coverage.csv        test-hour coverage, fixed vs adaptive, per pool and lead:
+                                      upper-bound coverage (actual <= upper), two-sided coverage
+                                      (lower <= actual <= upper), share below the lower bound,
+                                      forecast bias (share of hours with actual above / below
+                                      the forecast, on test hours and on calibration hours),
+                                      average margin, and how often alpha sat at its limits
 """
 
 import sys
@@ -99,19 +104,42 @@ def build_ranges(forecasts, cfg):
     return pd.concat(parts, ignore_index=True)
 
 
-def coverage(ranges, forecasts, name):
+def coverage(ranges, forecasts, cfg, name):
+    """Reporting only: nothing here changes the ranges.
+
+    The conformal update only counts misses above the upper bound, so the main
+    coverage number is upper-bound coverage. The agents are shown the whole
+    range (low to high), so two-sided coverage is reported too."""
+    u = cfg["uncertainty"]
+    cal_first = cfg["hours"]["calibration"][0]
+    test_first = test_hours(cfg)[0]
     df = ranges.merge(forecasts[["pool", "target_hour", "lead", "actual_demand"]], on=["pool", "target_hour", "lead"])
     rows = []
     for lead, g in df.groupby("lead"):
         for pool, gp in list(g.groupby("pool")) + [("all pools", g)]:
-            rows.append({
-                "forecaster": name, "lead": lead, "pool": pool,
-                "fixed_coverage": (gp["actual_demand"] <= gp["fixed_upper"]).mean(),
-                "adaptive_coverage": (gp["actual_demand"] <= gp["adaptive_upper"]).mean(),
+            actual = gp["actual_demand"]
+            # Calibration targets 72 to 96-h: the hours the fixed margin was sized on
+            f = forecasts[(forecasts["lead"] == lead) & (forecasts["target_hour"] >= cal_first) &
+                          (forecasts["target_hour"] <= test_first - lead)]
+            if pool != "all pools":
+                f = f[f["pool"] == pool]
+            row = {"forecaster": name, "lead": lead, "pool": pool, "hours": len(gp),
+                   "test_share_actual_above_forecast": (actual > gp["forecast_demand"]).mean(),
+                   "test_share_actual_below_forecast": (actual < gp["forecast_demand"]).mean(),
+                   "calibration_share_actual_above_forecast": (f["actual_demand"] > f["forecast_demand"]).mean(),
+                   "calibration_share_actual_below_forecast": (f["actual_demand"] < f["forecast_demand"]).mean()}
+            for kind in ["fixed", "adaptive"]:
+                lower, upper = gp[f"{kind}_lower"], gp[f"{kind}_upper"]
+                row[f"{kind}_upper_coverage"] = (actual <= upper).mean()
+                row[f"{kind}_two_sided_coverage"] = ((actual >= lower) & (actual <= upper)).mean()
+                row[f"{kind}_below_lower"] = (actual < lower).mean()
                 # Coverage alone can be bought with a huge range, so report the margin too
-                "fixed_avg_margin": (gp["fixed_upper"] - gp["forecast_demand"]).mean(),
-                "adaptive_avg_margin": (gp["adaptive_upper"] - gp["forecast_demand"]).mean(),
-            })
+                row[f"{kind}_avg_margin"] = (upper - gp["forecast_demand"]).mean()
+            row["alpha_min_seen"] = gp["alpha_t"].min()
+            row["alpha_max_seen"] = gp["alpha_t"].max()
+            row["hours_alpha_at_min"] = int((gp["alpha_t"] <= u["alpha_min"]).sum())
+            row["hours_alpha_at_max"] = int((gp["alpha_t"] >= u["alpha_max"]).sum())
+            rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -129,14 +157,15 @@ def main():
         forecasts = pd.read_csv(ROOT / "data/processed" / src)
         ranges = build_ranges(forecasts, cfg)
         ranges[columns].to_csv(ROOT / "data/processed" / dst, index=False)
-        tables.append(coverage(ranges, forecasts, name))
+        tables.append(coverage(ranges, forecasts, cfg, name))
         print(f"Saved data/processed/{dst} ({len(ranges)} rows)")
 
     cov = pd.concat(tables, ignore_index=True)
     cov.to_csv(ROOT / "results/range_coverage.csv", index=False)
 
     pd.set_option("display.width", 200)
-    print(f"\nTest coverage (share of hours with actual demand <= upper), target {1 - cfg['uncertainty']['alpha_target']:.0%}")
+    print(f"\nTest coverage, target {1 - cfg['uncertainty']['alpha_target']:.0%} (upper = actual <= upper bound; "
+          "two_sided = lower <= actual <= upper)")
     print(cov.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
     print("\nSaved results/range_coverage.csv")
 
