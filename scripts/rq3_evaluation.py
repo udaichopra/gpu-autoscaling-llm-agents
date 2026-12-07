@@ -13,7 +13,9 @@ Uses the saved agent logs only, no new LLM calls. Compares llm_agent
   over time     the same per test day, and cumulative cost at the end of each day
   consistency   in how many of the 5 pools the learning agent has lower cost
   significance  Wilcoxon signed-rank test on the paired hourly cost differences
-                (same pool and hour), two-sided, zero differences dropped
+                (same pool and hour), two-sided, zero differences dropped: once on
+                all pools together, then once per pool (five separate tests, not
+                corrected for multiple comparisons)
 
 The settings (which agents, lead, metrics, test) are in the "rq3" part of
 configs/experiment.json.
@@ -33,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # lets us import s
 
 import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon
+from scipy.stats import rankdata, wilcoxon
 
 from src.common import ROOT, load_config, load_pools
 from src.simulator import replay, summarize
@@ -68,6 +70,24 @@ def compare(section, scope, metrics, without, with_):
     for m in metrics:
         add(section, scope, m, without[m], with_[m], better(m, without[m], with_[m]))
     add(section, scope, "improves (lower cost, no more shortfall hours)", result=improves(without, with_))
+
+
+def signed_rank_test(diff):
+    """Two-sided Wilcoxon signed-rank test on with-minus-without differences.
+    Also returns the two rank sums, so the direction can be read off."""
+    non_zero = diff[diff != 0]
+    ranks = rankdata(non_zero.abs())
+    rank_less, rank_more = ranks[non_zero.to_numpy() < 0].sum(), ranks[non_zero.to_numpy() > 0].sum()
+    if rank_less > rank_more:
+        direction = "llm_agent_learning cheaper"
+    elif rank_more > rank_less:
+        direction = "llm_agent_learning dearer"
+    else:
+        direction = "no direction"
+    # Normal approximation: there are many tied differences, so the exact test can't be used
+    test = wilcoxon(diff, zero_method="wilcox", alternative="two-sided", method="approx")
+    return {"non_tied": len(non_zero), "rank_less": float(rank_less), "rank_more": float(rank_more),
+            "statistic": float(test.statistic), "p_value": float(test.pvalue), "direction": direction}
 
 
 def hourly_for(method, lead, pools, cfg):
@@ -150,20 +170,34 @@ def main():
         suffixes=("_llm_agent", "_llm_agent_learning"), validate="one_to_one")
     pairs["difference"] = pairs["cost_llm_agent_learning"] - pairs["cost_llm_agent"]
     diff = pairs["difference"]
-    non_tied = int((diff != 0).sum())
-    # Normal approximation: there are many tied differences, so the exact test can't be used
-    test = wilcoxon(diff, zero_method="wilcox", alternative="two-sided", method="approx")
+    test = signed_rank_test(diff)
     level = rq["significance_level"]
     add("significance", "pool-hours", "pairs", result=len(pairs))
-    add("significance", "pool-hours", "tied pairs (same cost, dropped from the test)", result=len(pairs) - non_tied)
-    add("significance", "pool-hours", "non-tied pairs (used by the test)", result=non_tied)
+    add("significance", "pool-hours", "tied pairs (same cost, dropped from the test)", result=len(pairs) - test["non_tied"])
+    add("significance", "pool-hours", "non-tied pairs (used by the test)", result=test["non_tied"])
     add("significance", "pool-hours", "pairs where llm_agent_learning costs less", result=int((diff < 0).sum()))
     add("significance", "pool-hours", "pairs where llm_agent_learning costs more", result=int((diff > 0).sum()))
     add("significance", "pool-hours", "mean hourly cost difference", result=float(diff.mean()))
     add("significance", "pool-hours", "median hourly cost difference", result=float(diff.median()))
-    add("significance", "pool-hours", "wilcoxon statistic (smaller rank sum)", result=float(test.statistic))
-    add("significance", "pool-hours", "p_value (two-sided)", result=float(test.pvalue))
-    add("significance", "pool-hours", f"p_value below {level}", result="yes" if test.pvalue < level else "no")
+    add("significance", "pool-hours", "wilcoxon statistic (smaller rank sum)", result=test["statistic"])
+    add("significance", "pool-hours", "p_value (two-sided)", result=test["p_value"])
+    add("significance", "pool-hours", f"p_value below {level}", result="yes" if test["p_value"] < level else "no")
+    add("significance", "pool-hours", "direction (larger rank sum)", result=test["direction"])
+
+    # The same test inside each pool: five separate tests, not corrected for multiple comparisons
+    for pool, g in pairs.groupby("pool"):
+        d = g["difference"]
+        if (d != 0).sum() == 0:
+            add("significance_per_pool", pool, "wilcoxon", result="no test: every pair tied")
+            continue
+        t = signed_rank_test(d)
+        add("significance_per_pool", pool, "non-tied pairs (used by the test)", result=t["non_tied"])
+        add("significance_per_pool", pool, "rank sum where llm_agent_learning costs less", result=t["rank_less"])
+        add("significance_per_pool", pool, "rank sum where llm_agent_learning costs more", result=t["rank_more"])
+        add("significance_per_pool", pool, "wilcoxon statistic (smaller rank sum)", result=t["statistic"])
+        add("significance_per_pool", pool, "p_value (two-sided)", result=t["p_value"])
+        add("significance_per_pool", pool, f"p_value below {level}", result="yes" if t["p_value"] < level else "no")
+        add("significance_per_pool", pool, "direction (larger rank sum)", result=t["direction"])
 
     table = pd.DataFrame(rows)
     table.to_csv(ROOT / "results/rq3_evaluation.csv", index=False)

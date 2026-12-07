@@ -60,3 +60,39 @@ significance,pool-hours,median hourly cost difference,,,,0.0
 significance,pool-hours,wilcoxon statistic (smaller rank sum),,,,18437.5
 significance,pool-hours,p_value (two-sided),,,,0.0011103145194935856
 significance,pool-hours,p_value below 0.05,,,,yes
+significance,pool-hours,direction (larger rank sum),,,,llm_agent_learning cheaper
+significance_per_pool,6eeb548f_31598c9e,non-tied pairs (used by the test),,,,54
+significance_per_pool,6eeb548f_31598c9e,rank sum where llm_agent_learning costs less,,,,238.0
+significance_per_pool,6eeb548f_31598c9e,rank sum where llm_agent_learning costs more,,,,1247.0
+significance_per_pool,6eeb548f_31598c9e,wilcoxon statistic (smaller rank sum),,,,238.0
+significance_per_pool,6eeb548f_31598c9e,p_value (two-sided),,,,1.2647026552947291e-05
+significance_per_pool,6eeb548f_31598c9e,p_value below 0.05,,,,yes
+significance_per_pool,6eeb548f_31598c9e,direction (larger rank sum),,,,llm_agent_learning dearer
+significance_per_pool,6eeb548f_a4c9b5cf,non-tied pairs (used by the test),,,,61
+significance_per_pool,6eeb548f_a4c9b5cf,rank sum where llm_agent_learning costs less,,,,1189.5
+significance_per_pool,6eeb548f_a4c9b5cf,rank sum where llm_agent_learning costs more,,,,701.5
+significance_per_pool,6eeb548f_a4c9b5cf,wilcoxon statistic (smaller rank sum),,,,701.5
+significance_per_pool,6eeb548f_a4c9b5cf,p_value (two-sided),,,,0.079534290842515
+significance_per_pool,6eeb548f_a4c9b5cf,p_value below 0.05,,,,no
+significance_per_pool,6eeb548f_a4c9b5cf,direction (larger rank sum),,,,llm_agent_learning cheaper
+significance_per_pool,986b967e_4d23f9cb,non-tied pairs (used by the test),,,,53
+significance_per_pool,986b967e_4d23f9cb,rank sum where llm_agent_learning costs less,,,,1052.0
+significance_per_pool,986b967e_4d23f9cb,rank sum where llm_agent_learning costs more,,,,379.0
+significance_per_pool,986b967e_4d23f9cb,wilcoxon statistic (smaller rank sum),,,,379.0
+significance_per_pool,986b967e_4d23f9cb,p_value (two-sided),,,,0.0027190060743765153
+significance_per_pool,986b967e_4d23f9cb,p_value below 0.05,,,,yes
+significance_per_pool,986b967e_4d23f9cb,direction (larger rank sum),,,,llm_agent_learning cheaper
+significance_per_pool,986b967e_645891f5,non-tied pairs (used by the test),,,,70
+significance_per_pool,986b967e_645891f5,rank sum where llm_agent_learning costs less,,,,1551.0
+significance_per_pool,986b967e_645891f5,rank sum where llm_agent_learning costs more,,,,934.0
+significance_per_pool,986b967e_645891f5,wilcoxon statistic (smaller rank sum),,,,934.0
+significance_per_pool,986b967e_645891f5,p_value (two-sided),,,,0.07061361353351737
+significance_per_pool,986b967e_645891f5,p_value below 0.05,,,,no
+significance_per_pool,986b967e_645891f5,direction (larger rank sum),,,,llm_agent_learning cheaper
+significance_per_pool,986b967e_a4c9b5cf,non-tied pairs (used by the test),,,,68
+significance_per_pool,986b967e_a4c9b5cf,rank sum where llm_agent_learning costs less,,,,1768.5
+significance_per_pool,986b967e_a4c9b5cf,rank sum where llm_agent_learning costs more,,,,577.5
+significance_per_pool,986b967e_a4c9b5cf,wilcoxon statistic (smaller rank sum),,,,577.5
+significance_per_pool,986b967e_a4c9b5cf,p_value (two-sided),,,,0.00027236090872029294
+significance_per_pool,986b967e_a4c9b5cf,p_value below 0.05,,,,yes
+significance_per_pool,986b967e_a4c9b5cf,direction (larger rank sum),,,,llm_agent_learning cheaper
