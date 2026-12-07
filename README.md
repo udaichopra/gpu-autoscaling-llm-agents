@@ -36,7 +36,7 @@ Each simulated hour, the framework runs one loop:
 - Single-value forecast
 - Single-value forecast plus a fixed 20% buffer
 - Forecast plus a fixed uncertainty margin
-- Reinforcement learning agent without an LLM
+- LLM agent without learning (same agent with memory, reflection and adaptive recalibration turned off)
 - The proposed LLM decision agent
 - Best possible allocation in hindsight (upper bound)
 
@@ -53,6 +53,10 @@ output token sizes, GPU count, and response latency.
 ## Status
 
 This project is in progress. Setup instructions, code and results will be added as the work develops.
+
+## Future Work
+
+- Direct comparison with a reinforcement learning agent (approved by supervisor as future work).
 
 ## How to reproduce
 
