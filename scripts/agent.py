@@ -301,9 +301,20 @@ def main():
         refl_path = log_path.with_name(log_path.name.replace("agent_log", "agent_reflections"))
         pd.DataFrame(reflections).to_csv(refl_path, index=False)
         print(f"Saved {refl_path.relative_to(ROOT)} ({len(reflections)} lessons)")
+    minutes = (time.time() - started) / 60
     print(f"Saved {log_path.relative_to(ROOT)}: {len(log)} decisions, "
           f"{int(log['fallback'].sum())} fallbacks, {int(log['invalid_replies'].sum())} invalid replies, "
-          f"average {log['seconds'].mean():.2f} s per decision, total {(time.time() - started) / 60:.1f} min")
+          f"average {log['seconds'].mean():.2f} s per decision, total {minutes:.1f} min")
+
+    # Keep one wall-clock time per log file for the summary
+    times_path = ROOT / "results/agent_run_times.csv"
+    times = pd.read_csv(times_path) if times_path.exists() else pd.DataFrame()
+    if len(times):
+        times = times[times["log"] != str(log_path.relative_to(ROOT))]
+    new = pd.DataFrame([{"log": str(log_path.relative_to(ROOT)), "mode": args.mode, "lead": args.lead,
+                         "decisions": len(log), "reflections": len(reflections),
+                         "wall_minutes": round(minutes, 2), "model": info["model"]}])
+    pd.concat([times, new], ignore_index=True).to_csv(times_path, index=False)
 
 
 if __name__ == "__main__":
