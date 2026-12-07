@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reruns every step of the project, in order, from data/processed/pools_needed.csv.
 #
-#   bash scripts/run_all.sh             everything, including the LLM agent runs (about 40-50 minutes)
+#   bash scripts/run_all.sh             everything, including the LLM agent runs (about 55 minutes; 52 measured on an M4 Pro)
 #   bash scripts/run_all.sh --skip-llm  reuse the saved agent logs (about 1 minute)
 #
 # The data preparation (download_data.sh, build_pools.py, capacity_model.py) and the
@@ -52,7 +52,7 @@ if [[ $SKIP_LLM -eq 0 ]]; then
         exit 1
     fi
     echo
-    echo "Estimated run time for the agent runs: about 40-50 minutes (about 1 s per LLM call on an M4 Pro)"
+    echo "Estimated run time for the agent runs: about 55 minutes (52 measured on an Apple M4 Pro)"
     step "6 agent nolearn lead1"   python scripts/agent.py --mode nolearn --lead 1
     step "7 agent learning lead1"  python scripts/agent.py --mode learning --lead 1
     step "8 agent learning lead2"  python scripts/agent.py --mode learning --lead 2

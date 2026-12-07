@@ -285,6 +285,20 @@ Non-LLM pipeline: rerun scripts/run_all.sh --skip-llm, then git status; no resul
   results/agent_log_learning_lead2.csv learning     2        360          262        15.220 llama3.1:8b
   results/agent_log_learning_lead3.csv learning     3        360          269        15.220 llama3.1:8b
           results/agent_log_repeat.csv  nolearn     1         48            0         0.820 llama3.1:8b
+Last run of scripts/run_all.sh (seconds per step):
+                  step  seconds
+       1 check_scoring        1
+         2 sensitivity        0
+      3a forecast_lstm        3
+       3b forecast_lag        2
+  3c choose_forecaster        1
+         4 uncertainty        0
+       5 build_results        0
+         sanity_checks        1
+      6-8 score agents        1
+       9 verify_agents        0
+       10 plot_results        1
+      10 write_summary        0
 
 10. Decisions made along the way (all agreed or documented)
 ===========================================================
