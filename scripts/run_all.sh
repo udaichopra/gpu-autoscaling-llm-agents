@@ -2,7 +2,7 @@
 # Reruns every step of the project, in order, from data/processed/pools_needed.csv.
 #
 #   bash scripts/run_all.sh             everything, including the LLM agent runs (about 55 minutes; 52 measured on an M4 Pro)
-#   bash scripts/run_all.sh --skip-llm  reuse the saved agent logs (about 1 minute)
+#   bash scripts/run_all.sh --skip-llm  reuse the saved agent logs (about 10 seconds)
 #
 # The data preparation (download_data.sh, build_pools.py, capacity_model.py) and the
 # original baselines (baselines.py, zero_traffic_gpus.py, plot_baselines.py) are NOT rerun
@@ -71,6 +71,7 @@ fi
 step "6-8 score agents"        python scripts/build_results.py
 step "9 verify_agents"         python scripts/verify_agents.py
 step "RQ3 evaluation"          python scripts/rq3_evaluation.py
+step "cost-weight sensitivity" python scripts/cost_weight_sensitivity.py
 step "10 plot_results"         python scripts/plot_results.py
 step "10 write_summary"        python scripts/write_summary.py
 

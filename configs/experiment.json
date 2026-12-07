@@ -27,9 +27,18 @@
 
   "cost": {"shortfall_weight": 5, "idle_weight": 1},
 
+  "metrics": {
+    "shortfall_hour": "a pool-hour where allocated GPUs < GPUs needed",
+    "shortfall_gpu_hours": "sum over pool-hours of max(needed - allocated, 0)",
+    "idle_gpu_hours": "sum over pool-hours of max(allocated - needed, 0)",
+    "total_gpu_hours": "sum over pool-hours of allocated GPUs (after clipping to [1, pool max])",
+    "utilization": "served / allocated, where served = sum over pool-hours of min(needed, allocated)",
+    "cost": "shortfall_weight x shortfall_gpu_hours + idle_weight x idle_gpu_hours"
+  },
+
   "baselines": {"reactive_shift": 1, "yesterday_shift": 24, "buffer_factor": 1.2},
 
-  "sensitivity": {"capacity_factors": [0.8, 1.0, 1.2]},
+  "sensitivity": {"capacity_factors": [0.8, 1.0, 1.2], "shortfall_weights": [1, 2, 5, 10, 20, 30]},
 
   "lstm": {
     "window": 24,
