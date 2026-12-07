@@ -1,0 +1,6 @@
+log,mode,lead,decisions,reflections,wall_minutes,model
+results/agent_log_nolearn.csv,nolearn,1,360,0,5.64,llama3.1:8b
+results/agent_log_learning.csv,learning,1,360,283,15.63,llama3.1:8b
+results/agent_log_learning_lead2.csv,learning,2,360,262,15.22,llama3.1:8b
+results/agent_log_learning_lead3.csv,learning,3,360,269,15.22,llama3.1:8b
+results/agent_log_repeat.csv,nolearn,1,48,0,0.82,llama3.1:8b
