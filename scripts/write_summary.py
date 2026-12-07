@@ -11,6 +11,7 @@ Run from the project root (last step):
 
 import json
 import sys
+import textwrap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # lets us import src/
@@ -155,32 +156,99 @@ def main():
         say(f"  lead {lead}: lowest cost among these methods is {best['method']} ({best['cost']:.0f})")
 
     # ---------------- RQ3 ----------------
-    heading("3. RQ3 - learning from outcomes: llm_agent (no learning) vs llm_agent_learning (lead 1)")
-    if have_agents:
-        say("llm_agent_learning differs from llm_agent in three ways at once: adaptive (recalibrated) range instead of")
-        say("the fixed one, memory of its last 5 known outcomes, and up to 3 self-written lessons. The comparison shows")
-        say("the effect of the whole learning package; it can't separate memory/reflection from recalibration.")
-        say("The comparison with an RL agent (the second half of RQ3) has not been done yet.")
+    rq = cfg["rq3"]
+    heading(f"3. RQ3 - learning from outcomes: {rq['with_learning']} vs {rq['without_learning']} (lead {rq['lead']})")
+    for line in textwrap.wrap(f"Question (approved by the supervisor): {rq['question']}", 112):
+        say(line)
+    ev = read("rq3_evaluation.csv")
+    if have_agents and ev is not None:
+        say("Both agents use the same LLM, prompt, forecast and lead time. llm_agent_learning adds all three parts of")
+        say("learning together: a recalibrated (adaptive conformal) range instead of the fixed one, memory of its last 5")
+        say("known outcomes, and up to 3 self-written lessons. This measures the whole package; it can't say which part")
+        say("helps. Made from the saved agent logs only (no new LLM runs) by scripts/rq3_evaluation.py; every number")
+        say("is in results/rq3_evaluation.csv and the hourly pairs in results/rq3_hourly_costs.csv.")
+        say(f"\"Improve\" = {rq['improve_rule']} (primary metric: {rq['primary_metric']}).")
+
+        def part(section, scope=None):
+            out = ev[ev["section"] == section]
+            return out if scope is None else out[out["scope"] == scope]
+
+        def value(section, scope, metric):
+            return part(section, scope).set_index("metric").at[metric, "result"]
+
+        def compare_table(rows):
+            shown = rows.dropna(subset=["llm_agent"]).copy()
+            for col in ["llm_agent", "llm_agent_learning", "learning_minus_no_learning"]:
+                # counts are whole numbers; only utilization is a share
+                shown[col] = [f"{v:.3f}" if m == "utilization" else f"{v:.0f}" for m, v in zip(shown["metric"], shown[col])]
+            shown = shown[["metric", "llm_agent", "llm_agent_learning", "learning_minus_no_learning", "result"]]
+            table(shown.rename(columns={"learning_minus_no_learning": "difference", "result": "better"}))
+
+        improve_label = "improves (lower cost, no more shortfall hours)"
+        cost = part("primary", "all").set_index("metric").loc["cost"]
+        short = part("primary", "all").set_index("metric").loc["shortfall_hours"]
         say()
-        say("Overall:")
-        table(lead1.loc[AGENTS].reset_index()[cols])
+        say(f"Primary: cost {cost['llm_agent']:.0f} without learning vs {cost['llm_agent_learning']:.0f} with learning "
+            f"({pct(cost['llm_agent_learning'], cost['llm_agent'])}); shortfall hours {short['llm_agent']:.0f} vs "
+            f"{short['llm_agent_learning']:.0f}.")
+        say(f"  Improves under the rule: {value('primary', 'all', improve_label)}")
         say()
-        say("Per test day (day 1 = hours 96-119, day 2 = 120-143, day 3 = 144-167):")
-        d1 = by_day[(by_day["lead"] == 1) & by_day["method"].isin(AGENTS + ["conformal_upper"])]
-        for col in ["cost", "shortfall_hours", "total_gpu_hours"]:
-            say(f"  {col}:")
-            table(d1.pivot(index="day", columns="method", values=col)[AGENTS + ["conformal_upper"]], index=True)
-        daycost = d1.pivot(index="day", columns="method", values="cost")
-        better_days = [int(d) for d in daycost.index if daycost.at[d, "llm_agent_learning"] < daycost.at[d, "llm_agent"]]
-        say(f"  llm_agent_learning has lower cost than llm_agent on day(s): {better_days if better_days else 'none'}")
+        say("Secondary (all 360 pool-hours):")
+        compare_table(part("secondary", "all"))
+
         say()
-        say("Per pool:")
-        p1 = by_pool[(by_pool["lead"] == 1) & by_pool["method"].isin(AGENTS)]
-        for col in ["cost", "shortfall_hours", "total_gpu_hours"]:
-            say(f"  {col}:")
-            table(p1.pivot(index="pool", columns="method", values=col)[AGENTS], index=True)
+        say("Over time, per test day (day 1 = hours 96-119, day 2 = 120-143, day 3 = 144-167):")
+        days = sorted(part("per_day")["scope"].unique())
+        for day in days:
+            say(f"  {day}: improves = {value('per_day', day, improve_label)}")
+            compare_table(part("per_day", day))
+        day_costs = part("per_day").query("metric == 'cost'").set_index("scope")["learning_minus_no_learning"]
+        say(f"  Cost difference (learning - no learning) by day: "
+            f"{', '.join(f'{d} {v:+.0f}' for d, v in day_costs.items())}; total {cost['learning_minus_no_learning']:+.0f}.")
+        say("  Cumulative cost (figure d, right panel):")
+        cum = part("cumulative").dropna(subset=["llm_agent"])
+        for r in cum.itertuples(index=False):
+            say(f"    {r.scope}: {r.llm_agent:.0f} without learning vs {r.llm_agent_learning:.0f} with learning")
+        stays = value("cumulative", "all", "hour from which llm_agent_learning's cumulative cost stays lower")
+        higher = value("cumulative", "all", "hours where llm_agent_learning's cumulative cost is higher")
+        say(f"    llm_agent_learning's running total is lower from hour {stays} to the end; it was higher in "
+            f"{higher} hours, all before that.")
+
+        say()
+        say("Consistency across pools:")
+        pools_cost = part("per_pool").query("metric == 'cost'").set_index("scope")
+        pools_short = part("per_pool").query("metric == 'shortfall_hours'").set_index("scope")
+        pool_table = pd.DataFrame({
+            "cost_llm_agent": pools_cost["llm_agent"].astype(int),
+            "cost_learning": pools_cost["llm_agent_learning"].astype(int),
+            "short_hours_llm_agent": pools_short["llm_agent"].astype(int),
+            "short_hours_learning": pools_short["llm_agent_learning"].astype(int),
+            "improves": [value("per_pool", p, improve_label) for p in pools_cost.index],
+        })
+        table(pool_table.rename_axis("pool").reset_index())
+        for metric in ["pools where llm_agent_learning has lower cost",
+                       "pools where llm_agent_learning improves (lower cost, no more shortfall hours)"]:
+            say(f"  {metric}: {value('consistency', 'pools', metric)}")
+        gaps = pools_cost["learning_minus_no_learning"]
+        say(f"  The largest share of the cost gap comes from {gaps.idxmin()} ({gaps.min():+.0f} of "
+            f"{cost['learning_minus_no_learning']:+.0f}).")
+
+        say()
+        sig = part("significance").set_index("metric")["result"]
+        say(f"Significance: {rq['test']}.")
+        say(f"  {sig['pairs']} paired pool-hours; {sig['tied pairs (same cost, dropped from the test)']} tied (same cost) "
+            f"and dropped, {sig['non-tied pairs (used by the test)']} non-tied pairs used.")
+        say(f"  llm_agent_learning cheaper in {sig['pairs where llm_agent_learning costs less']} pairs, dearer in "
+            f"{sig['pairs where llm_agent_learning costs more']}; mean hourly difference "
+            f"{float(sig['mean hourly cost difference']):+.2f}, median {float(sig['median hourly cost difference']):g}.")
+        say(f"  Wilcoxon statistic {float(sig['wilcoxon statistic (smaller rank sum)']):.1f}, "
+            f"p = {float(sig['p_value (two-sided)']):.3g} (below {rq['significance_level']}: "
+            f"{sig['p_value below ' + str(rq['significance_level'])]}).")
+        say("  Caution: small sample - 3 test days x 5 pools, one run of each agent. Hours in the same pool are not")
+        say("  independent (demand and the learning agent's memory carry over from hour to hour), but the test treats")
+        say("  them as independent, so the p-value is likely smaller than it should be. Read it as a rough guide.")
     else:
-        say("(agent results not available yet)")
+        say("(agent results or results/rq3_evaluation.csv not available yet)")
 
     # ---------------- forecaster ----------------
     heading("4. Forecaster: choice, LSTM vs seasonal naive")
@@ -306,6 +374,8 @@ def main():
         "An invalid reply is retried with a short 'reply only with JSON' message (identical retries would repeat",
         "  the same answer at temperature 0); lessons are cut to 40 words.",
         "No setting or threshold was changed after seeing agent results.",
+        "RQ3 was redefined with the supervisor as learning vs the same agent without learning (no RL agent). Its",
+        "  'improve' rule and test were set after the agent runs; they only decide how the saved logs are compared.",
     ]:
         say(f"  {text}" if text.startswith("  ") else f"- {text}")  # indented = continuation line
 
@@ -319,8 +389,9 @@ def main():
         "Small sample: 5 pools over one week; only 3 test days (72 hours) per pool.",
         "Traffic is normalized (qps_norm), so GPU numbers are relative to the capacity assumption, not real counts.",
         "Short training data: 36 training targets per pool, which is why seasonal naive is hard to beat.",
-        "llm_agent vs llm_agent_learning changes the range type and adds memory at the same time (see RQ3).",
-        "The RL comparison for RQ3 has not been done yet.",
+        "RQ3 measures memory, reflection and range recalibration together; it can't say which part helps.",
+        "RQ3 rests on one run of each agent over 3 test days, and its significance test treats dependent hours as",
+        "  independent.",
         "One local 8B model at temperature 0; other models or prompts could behave differently.",
     ]:
         say(f"  {text}" if text.startswith("  ") else f"- {text}")  # indented = continuation line

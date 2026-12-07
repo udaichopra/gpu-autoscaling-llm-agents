@@ -1,10 +1,12 @@
 """
-Step 10: figures for the report, made from results/final_results*.csv.
+Step 10: figures for the report, made from results/final_results*.csv
+(and results/rq3_hourly_costs.csv for figure d).
 
   fig_a_lead1_bars.png     shortfall hours and total GPU-hours for every method (lead 1)
   fig_b_tradeoff.png       total GPU-hours vs shortfall hours, one point per method (lead 1)
   fig_c_cost_vs_lead.png   cost at leads 1, 2, 3 for the lead-time methods
-  fig_d_cost_per_day.png   cost per test day, llm_agent vs llm_agent_learning (lead 1)
+  fig_d_cost_per_day.png   RQ3: cost per test day and cumulative cost over the test hours,
+                           llm_agent vs llm_agent_learning (lead 1)
 
 Run from the project root:
     python scripts/plot_results.py
@@ -181,13 +183,13 @@ def fig_c(results):
     return fig
 
 
-def fig_d(by_day):
+def fig_d(by_day, hourly):
     lead1 = by_day[by_day["lead"] == 1]
     series = [("llm_agent", BLUE, "llm_agent (no learning)"), ("llm_agent_learning", AQUA, "llm_agent_learning"),
               ("conformal_upper", REFERENCE, "conformal_upper (no LLM, reference)")]
     series = [s for s in series if s[0] in set(lead1["method"])]
 
-    fig, ax = plt.subplots(figsize=(9, 5.5))
+    fig, (ax, cum_ax) = plt.subplots(1, 2, figsize=(15, 5.8), gridspec_kw={"width_ratios": [1, 1.15]})
     width = 0.8 / len(series)
     for i, (method, colour, label) in enumerate(series):
         rows = lead1[lead1["method"] == method].sort_values("day")
@@ -198,11 +200,35 @@ def fig_d(by_day):
     ax.set_xticks([1, 2, 3])
     ax.set_xticklabels(["Day 1\n(hours 96-119)", "Day 2\n(hours 120-143)", "Day 3\n(hours 144-167)"])
     ax.set_ylabel("Cost = 5 x short GPU-hours + 1 x idle GPU-hours")
-    ax.set_title("Cost per test day at lead 1: does learning help later?", loc="left", fontsize=12)
+    ax.set_title("Cost per test day at lead 1", loc="left", fontsize=12)
     ax.grid(axis="y", color=GRID)
     ax.set_axisbelow(True)
-    ax.legend(frameon=False, loc="upper left")
-    fig.tight_layout()
+
+    # Right: running total of cost over the 72 test hours (all 5 pools added up)
+    by_hour = hourly.groupby("hour")[["cost_llm_agent", "cost_llm_agent_learning"]].sum().cumsum()
+    for method, colour in [("llm_agent", BLUE), ("llm_agent_learning", AQUA)]:
+        values = by_hour[f"cost_{method}"]
+        cum_ax.plot(by_hour.index, values, color=colour, linewidth=2)
+        cum_ax.annotate(f"{method}\n{values.iloc[-1]:,.0f}", (by_hour.index[-1], values.iloc[-1]),
+                        xytext=(8, 0), textcoords="offset points", va="center", fontsize=9)
+    top = by_hour.values.max()
+    for boundary in (119.5, 143.5):  # between the test days
+        cum_ax.axvline(boundary, color=MUTED, linewidth=1, linestyle=":", zorder=0)
+    for day, (lo, hi) in enumerate([(96, 119), (120, 143), (144, 167)], start=1):
+        cum_ax.text((lo + hi) / 2, top * 1.04, f"Day {day}", ha="center", fontsize=9, color=MUTED)
+    cum_ax.set_xlim(95, 180)
+    cum_ax.set_ylim(0, top * 1.1)
+    cum_ax.set_xlabel("Test hour")
+    cum_ax.set_ylabel("Cumulative cost (all 5 pools)")
+    cum_ax.set_title("Cumulative cost over the test hours at lead 1", loc="left", fontsize=12)
+    cum_ax.grid(color=GRID)
+    cum_ax.set_axisbelow(True)
+
+    # One legend for both panels (the grey reference bar is only on the left)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c, _ in series]
+    fig.legend(handles, [label for _, _, label in series], loc="lower center", ncol=len(series), frameon=False)
+    fig.suptitle("RQ3: does learning from outcomes lower the agent's cost over time?", x=0.01, ha="left", fontsize=13)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     return fig
 
 
@@ -216,10 +242,11 @@ def main():
         "fig_b_tradeoff.png": fig_b(lead1),
         "fig_c_cost_vs_lead.png": fig_c(results),
     }
-    if {"llm_agent", "llm_agent_learning"} <= set(by_day["method"]):
-        figures["fig_d_cost_per_day.png"] = fig_d(by_day)
+    hourly_path = ROOT / "results/rq3_hourly_costs.csv"
+    if {"llm_agent", "llm_agent_learning"} <= set(by_day["method"]) and hourly_path.exists():
+        figures["fig_d_cost_per_day.png"] = fig_d(by_day, pd.read_csv(hourly_path))
     else:
-        print("skipping fig_d: agent results not scored yet")
+        print("skipping fig_d: agent results not scored yet (run build_results.py and rq3_evaluation.py)")
 
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     for name, fig in figures.items():

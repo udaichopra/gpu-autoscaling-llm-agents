@@ -119,64 +119,78 @@ Buffer (ceil(reactive x 1.2)) vs the forecast-based methods at lead 1:
   lead 2: lowest cost among these methods is reactive (9083)
   lead 3: lowest cost among these methods is llm_agent_learning (10940)
 
-3. RQ3 - learning from outcomes: llm_agent (no learning) vs llm_agent_learning (lead 1)
-=======================================================================================
-llm_agent_learning differs from llm_agent in three ways at once: adaptive (recalibrated) range instead of
-the fixed one, memory of its last 5 known outcomes, and up to 3 self-written lessons. The comparison shows
-the effect of the whole learning package; it can't separate memory/reflection from recalibration.
-The comparison with an RL agent (the second half of RQ3) has not been done yet.
+3. RQ3 - learning from outcomes: llm_agent_learning vs llm_agent (lead 1)
+=========================================================================
+Question (approved by the supervisor): Does learning from outcomes (memory, reflection and forecaster
+recalibration) improve the agent's decisions over time compared with the same agent without learning?
+Both agents use the same LLM, prompt, forecast and lead time. llm_agent_learning adds all three parts of
+learning together: a recalibrated (adaptive conformal) range instead of the fixed one, memory of its last 5
+known outcomes, and up to 3 self-written lessons. This measures the whole package; it can't say which part
+helps. Made from the saved agent logs only (no new LLM runs) by scripts/rq3_evaluation.py; every number
+is in results/rq3_evaluation.csv and the hourly pairs in results/rq3_hourly_costs.csv.
+"Improve" = lower cost without more shortfall hours (primary metric: cost).
 
-Overall:
-              method  shortfall_hours  shortfall_gpu_hours  idle_gpu_hours  total_gpu_hours  utilization  cost  total_vs_hindsight
-           llm_agent               48                  454            8916            22146        0.597 11186               1.618
-  llm_agent_learning               48                  433            6309            19560        0.677  8474               1.429
+Primary: cost 11186 without learning vs 8474 with learning (-24.2%); shortfall hours 48 vs 48.
+  Improves under the rule: yes
 
-Per test day (day 1 = hours 96-119, day 2 = 120-143, day 3 = 144-167):
-  cost:
-  method  llm_agent  llm_agent_learning  conformal_upper
-  day                                                   
-  1            4767                4687             5247
-  2            4638                2204             7590
-  3            1781                1583             3798
-  shortfall_hours:
-  method  llm_agent  llm_agent_learning  conformal_upper
-  day                                                   
-  1              17                  24                7
-  2              15                  12                4
-  3              16                  12                4
-  total_gpu_hours:
-  method  llm_agent  llm_agent_learning  conformal_upper
-  day                                                   
-  1           12673               12239            14125
-  2            6069                3917             9723
-  3            3404                3404             6045
-  llm_agent_learning has lower cost than llm_agent on day(s): [1, 2, 3]
+Secondary (all 360 pool-hours):
+               metric llm_agent llm_agent_learning difference             better
+      shortfall_hours        48                 48          0               same
+  shortfall_gpu_hours       454                433        -21 llm_agent_learning
+       idle_gpu_hours      8916               6309      -2607 llm_agent_learning
+      total_gpu_hours     22146              19560      -2586 llm_agent_learning
+          utilization     0.597              0.677      0.080 llm_agent_learning
 
-Per pool:
-  cost:
-  method             llm_agent  llm_agent_learning
-  pool                                            
-  6eeb548f_31598c9e        250                 432
-  6eeb548f_a4c9b5cf       2676                2260
-  986b967e_4d23f9cb       1044                 869
-  986b967e_645891f5       2470                1933
-  986b967e_a4c9b5cf       4746                2980
-  shortfall_hours:
-  method             llm_agent  llm_agent_learning
-  pool                                            
-  6eeb548f_31598c9e          8                  14
-  6eeb548f_a4c9b5cf         35                  22
-  986b967e_4d23f9cb          1                   4
-  986b967e_645891f5          1                   5
-  986b967e_a4c9b5cf          3                   3
-  total_gpu_hours:
-  method             llm_agent  llm_agent_learning
-  pool                                            
-  6eeb548f_31598c9e        894                 962
-  6eeb548f_a4c9b5cf       6255                6643
-  986b967e_4d23f9cb       1713                1490
-  986b967e_645891f5       5043                4332
-  986b967e_a4c9b5cf       8241                6133
+Over time, per test day (day 1 = hours 96-119, day 2 = 120-143, day 3 = 144-167):
+  day 1: improves = no
+               metric llm_agent llm_agent_learning difference             better
+                 cost      4767               4687        -80 llm_agent_learning
+      shortfall_hours        17                 24          7          llm_agent
+  shortfall_gpu_hours       207                266         59          llm_agent
+       idle_gpu_hours      3732               3357       -375 llm_agent_learning
+      total_gpu_hours     12673              12239       -434 llm_agent_learning
+          utilization     0.706              0.726      0.020 llm_agent_learning
+  day 2: improves = yes
+               metric llm_agent llm_agent_learning difference             better
+                 cost      4638               2204      -2434 llm_agent_learning
+      shortfall_hours        15                 12         -3 llm_agent_learning
+  shortfall_gpu_hours       135                 88        -47 llm_agent_learning
+       idle_gpu_hours      3963               1764      -2199 llm_agent_learning
+      total_gpu_hours      6069               3917      -2152 llm_agent_learning
+          utilization     0.347              0.550      0.203 llm_agent_learning
+  day 3: improves = yes
+               metric llm_agent llm_agent_learning difference             better
+                 cost      1781               1583       -198 llm_agent_learning
+      shortfall_hours        16                 12         -4 llm_agent_learning
+  shortfall_gpu_hours       112                 79        -33 llm_agent_learning
+       idle_gpu_hours      1221               1188        -33 llm_agent_learning
+      total_gpu_hours      3404               3404          0               same
+          utilization     0.641              0.651      0.010 llm_agent_learning
+  Cost difference (learning - no learning) by day: day 1 -80, day 2 -2434, day 3 -198; total -2712.
+  Cumulative cost (figure d, right panel):
+    end of day 1 (hour 119): 4767 without learning vs 4687 with learning
+    end of day 2 (hour 143): 9405 without learning vs 6891 with learning
+    end of day 3 (hour 167): 11186 without learning vs 8474 with learning
+    llm_agent_learning's running total is lower from hour 119 to the end; it was higher in 20 of 72 hours, all before that.
+
+Consistency across pools:
+               pool  cost_llm_agent  cost_learning  short_hours_llm_agent  short_hours_learning improves
+  6eeb548f_31598c9e             250            432                      8                    14       no
+  6eeb548f_a4c9b5cf            2676           2260                     35                    22      yes
+  986b967e_4d23f9cb            1044            869                      1                     4       no
+  986b967e_645891f5            2470           1933                      1                     5       no
+  986b967e_a4c9b5cf            4746           2980                      3                     3      yes
+  pools where llm_agent_learning has lower cost: 4 of 5
+  pools where llm_agent_learning improves (lower cost, no more shortfall hours): 2 of 5
+  The largest share of the cost gap comes from 986b967e_a4c9b5cf (-1766 of -2712).
+
+Significance: Wilcoxon signed-rank, two-sided, on paired hourly cost differences (same pool and hour); zero differences dropped.
+  360 paired pool-hours; 54 tied (same cost) and dropped, 306 non-tied pairs used.
+  llm_agent_learning cheaper in 169 pairs, dearer in 137; mean hourly difference -7.53, median 0.
+  Wilcoxon statistic 18437.5, p = 0.00111 (below 0.05: yes).
+  Caution: small sample - 3 test days x 5 pools, one run of each agent. Hours in the same pool are not
+  independent (demand and the learning agent's memory carry over from hour to hour), but the test treats
+  them as independent, so the p-value is likely smaller than it should be. Read it as a rough guide.
 
 4. Forecaster: choice, LSTM vs seasonal naive
 =============================================
@@ -287,18 +301,18 @@ Non-LLM pipeline: rerun scripts/run_all.sh --skip-llm, then git status; no resul
           results/agent_log_repeat.csv  nolearn     1         48            0         0.820 llama3.1:8b
 Last run of scripts/run_all.sh (seconds per step):
                   step  seconds
-       1 check_scoring        1
+       1 check_scoring        0
          2 sensitivity        0
-      3a forecast_lstm        3
-       3b forecast_lag        2
+      3a forecast_lstm        4
+       3b forecast_lag        1
   3c choose_forecaster        1
          4 uncertainty        0
        5 build_results        0
          sanity_checks        1
-      6-8 score agents        1
+      6-8 score agents        0
        9 verify_agents        0
+        RQ3 evaluation        1
        10 plot_results        1
-      10 write_summary        0
 
 10. Decisions made along the way (all agreed or documented)
 ===========================================================
@@ -312,6 +326,8 @@ Last run of scripts/run_all.sh (seconds per step):
 - An invalid reply is retried with a short 'reply only with JSON' message (identical retries would repeat
     the same answer at temperature 0); lessons are cut to 40 words.
 - No setting or threshold was changed after seeing agent results.
+- RQ3 was redefined with the supervisor as learning vs the same agent without learning (no RL agent). Its
+    'improve' rule and test were set after the agent runs; they only decide how the saved logs are compared.
 
 11. Limitations
 ===============
@@ -322,6 +338,7 @@ Last run of scripts/run_all.sh (seconds per step):
 - Small sample: 5 pools over one week; only 3 test days (72 hours) per pool.
 - Traffic is normalized (qps_norm), so GPU numbers are relative to the capacity assumption, not real counts.
 - Short training data: 36 training targets per pool, which is why seasonal naive is hard to beat.
-- llm_agent vs llm_agent_learning changes the range type and adds memory at the same time (see RQ3).
-- The RL comparison for RQ3 has not been done yet.
+- RQ3 measures memory, reflection and range recalibration together; it can't say which part helps.
+- RQ3 rests on one run of each agent over 3 test days, and its significance test treats dependent hours as
+    independent.
 - One local 8B model at temperature 0; other models or prompts could behave differently.

@@ -1,13 +1,14 @@
 step,seconds
-1 check_scoring,1
+1 check_scoring,0
 2 sensitivity,0
-3a forecast_lstm,3
-3b forecast_lag,2
+3a forecast_lstm,4
+3b forecast_lag,1
 3c choose_forecaster,1
 4 uncertainty,0
 5 build_results,0
 sanity_checks,1
-6-8 score agents,1
+6-8 score agents,0
 9 verify_agents,0
+RQ3 evaluation,1
 10 plot_results,1
 10 write_summary,0

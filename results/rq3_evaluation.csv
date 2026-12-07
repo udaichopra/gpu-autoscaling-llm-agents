@@ -1,0 +1,62 @@
+section,scope,metric,llm_agent,llm_agent_learning,learning_minus_no_learning,result
+primary,all,cost,11186.0,8474.0,-2712.0,llm_agent_learning
+primary,all,shortfall_hours,48.0,48.0,0.0,same
+primary,all,"improves (lower cost, no more shortfall hours)",,,,yes
+secondary,all,shortfall_hours,48.0,48.0,0.0,same
+secondary,all,shortfall_gpu_hours,454.0,433.0,-21.0,llm_agent_learning
+secondary,all,idle_gpu_hours,8916.0,6309.0,-2607.0,llm_agent_learning
+secondary,all,total_gpu_hours,22146.0,19560.0,-2586.0,llm_agent_learning
+secondary,all,utilization,0.5973990788404226,0.6774539877300614,0.08005490888963873,llm_agent_learning
+per_day,day 1,cost,4767.0,4687.0,-80.0,llm_agent_learning
+per_day,day 1,shortfall_hours,17.0,24.0,7.0,llm_agent
+per_day,day 1,shortfall_gpu_hours,207.0,266.0,59.0,llm_agent
+per_day,day 1,idle_gpu_hours,3732.0,3357.0,-375.0,llm_agent_learning
+per_day,day 1,total_gpu_hours,12673.0,12239.0,-434.0,llm_agent_learning
+per_day,day 1,utilization,0.7055156632210211,0.7257128850396274,0.02019722181860628,llm_agent_learning
+per_day,day 1,"improves (lower cost, no more shortfall hours)",,,,no
+per_day,day 2,cost,4638.0,2204.0,-2434.0,llm_agent_learning
+per_day,day 2,shortfall_hours,15.0,12.0,-3.0,llm_agent_learning
+per_day,day 2,shortfall_gpu_hours,135.0,88.0,-47.0,llm_agent_learning
+per_day,day 2,idle_gpu_hours,3963.0,1764.0,-2199.0,llm_agent_learning
+per_day,day 2,total_gpu_hours,6069.0,3917.0,-2152.0,llm_agent_learning
+per_day,day 2,utilization,0.34700939199209097,0.5496553484809803,0.20264595648888933,llm_agent_learning
+per_day,day 2,"improves (lower cost, no more shortfall hours)",,,,yes
+per_day,day 3,cost,1781.0,1583.0,-198.0,llm_agent_learning
+per_day,day 3,shortfall_hours,16.0,12.0,-4.0,llm_agent_learning
+per_day,day 3,shortfall_gpu_hours,112.0,79.0,-33.0,llm_agent_learning
+per_day,day 3,idle_gpu_hours,1221.0,1188.0,-33.0,llm_agent_learning
+per_day,day 3,total_gpu_hours,3404.0,3404.0,0.0,same
+per_day,day 3,utilization,0.6413043478260869,0.6509988249118684,0.009694477085781528,llm_agent_learning
+per_day,day 3,"improves (lower cost, no more shortfall hours)",,,,yes
+cumulative,end of day 1 (hour 119),cumulative_cost,4767.0,4687.0,-80.0,llm_agent_learning
+cumulative,end of day 2 (hour 143),cumulative_cost,9405.0,6891.0,-2514.0,llm_agent_learning
+cumulative,end of day 3 (hour 167),cumulative_cost,11186.0,8474.0,-2712.0,llm_agent_learning
+cumulative,all,hour from which llm_agent_learning's cumulative cost stays lower,,,,119
+cumulative,all,hours where llm_agent_learning's cumulative cost is higher,,,,20 of 72
+per_pool,6eeb548f_31598c9e,cost,250.0,432.0,182.0,llm_agent
+per_pool,6eeb548f_31598c9e,shortfall_hours,8.0,14.0,6.0,llm_agent
+per_pool,6eeb548f_31598c9e,"improves (lower cost, no more shortfall hours)",,,,no
+per_pool,6eeb548f_a4c9b5cf,cost,2676.0,2260.0,-416.0,llm_agent_learning
+per_pool,6eeb548f_a4c9b5cf,shortfall_hours,35.0,22.0,-13.0,llm_agent_learning
+per_pool,6eeb548f_a4c9b5cf,"improves (lower cost, no more shortfall hours)",,,,yes
+per_pool,986b967e_4d23f9cb,cost,1044.0,869.0,-175.0,llm_agent_learning
+per_pool,986b967e_4d23f9cb,shortfall_hours,1.0,4.0,3.0,llm_agent
+per_pool,986b967e_4d23f9cb,"improves (lower cost, no more shortfall hours)",,,,no
+per_pool,986b967e_645891f5,cost,2470.0,1933.0,-537.0,llm_agent_learning
+per_pool,986b967e_645891f5,shortfall_hours,1.0,5.0,4.0,llm_agent
+per_pool,986b967e_645891f5,"improves (lower cost, no more shortfall hours)",,,,no
+per_pool,986b967e_a4c9b5cf,cost,4746.0,2980.0,-1766.0,llm_agent_learning
+per_pool,986b967e_a4c9b5cf,shortfall_hours,3.0,3.0,0.0,same
+per_pool,986b967e_a4c9b5cf,"improves (lower cost, no more shortfall hours)",,,,yes
+consistency,pools,pools where llm_agent_learning has lower cost,,,,4 of 5
+consistency,pools,"pools where llm_agent_learning improves (lower cost, no more shortfall hours)",,,,2 of 5
+significance,pool-hours,pairs,,,,360
+significance,pool-hours,"tied pairs (same cost, dropped from the test)",,,,54
+significance,pool-hours,non-tied pairs (used by the test),,,,306
+significance,pool-hours,pairs where llm_agent_learning costs less,,,,169
+significance,pool-hours,pairs where llm_agent_learning costs more,,,,137
+significance,pool-hours,mean hourly cost difference,,,,-7.533333333333333
+significance,pool-hours,median hourly cost difference,,,,0.0
+significance,pool-hours,wilcoxon statistic (smaller rank sum),,,,18437.5
+significance,pool-hours,p_value (two-sided),,,,0.0011103145194935856
+significance,pool-hours,p_value below 0.05,,,,yes

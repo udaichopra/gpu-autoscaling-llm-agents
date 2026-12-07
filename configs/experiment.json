@@ -91,5 +91,17 @@
     "big_change_threshold": 0.5,
     "repeat_pools": ["6eeb548f_31598c9e", "986b967e_4d23f9cb"],
     "repeat_hours": 24
+  },
+
+  "rq3": {
+    "question": "Does learning from outcomes (memory, reflection and forecaster recalibration) improve the agent's decisions over time compared with the same agent without learning?",
+    "without_learning": "llm_agent",
+    "with_learning": "llm_agent_learning",
+    "lead": 1,
+    "primary_metric": "cost",
+    "improve_rule": "lower cost without more shortfall hours",
+    "secondary_metrics": ["shortfall_hours", "shortfall_gpu_hours", "idle_gpu_hours", "total_gpu_hours", "utilization"],
+    "test": "Wilcoxon signed-rank, two-sided, on paired hourly cost differences (same pool and hour); zero differences dropped",
+    "significance_level": 0.05
   }
 }

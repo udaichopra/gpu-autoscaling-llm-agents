@@ -70,6 +70,7 @@ fi
 
 step "6-8 score agents"        python scripts/build_results.py
 step "9 verify_agents"         python scripts/verify_agents.py
+step "RQ3 evaluation"          python scripts/rq3_evaluation.py
 step "10 plot_results"         python scripts/plot_results.py
 step "10 write_summary"        python scripts/write_summary.py
 
