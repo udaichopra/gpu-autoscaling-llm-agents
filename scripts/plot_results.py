@@ -31,7 +31,8 @@ FIG_DIR = ROOT / "results/figures"
 DPI = 150
 
 # Colours from a colour-blind-checked palette, used in a fixed order
-BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN = "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"
+BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET = (
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2")
 TEXT, MUTED, GRID, REFERENCE = "#191919", "#666666", "#e5e5e5", "#9c9c9c"
 
 FAMILIES = [
@@ -44,6 +45,7 @@ FAMILIES = [
 LEAD_METHODS = [  # (method, colour, marker)
     ("reactive", BLUE, "o"), ("point_forecast", ORANGE, "s"), ("llm_agent_learning", AQUA, "P"),
     ("conformal_upper", YELLOW, "D"), ("conformal_reactive", MAGENTA, "v"), ("fixed_margin", GREEN, "^"),
+    ("buffer", VIOLET, "X"),
 ]
 
 plt.rcParams.update({

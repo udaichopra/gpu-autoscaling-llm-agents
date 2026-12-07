@@ -4,8 +4,9 @@ the simulator and writes the final results tables.
 
 Methods (all clipped to [1, pool max] by the simulator):
   lead 1 only   reactive, yesterday, buffer, alibaba, hindsight (existing baselines)
-  leads 1-3     reactive (needed h hours ago), point_forecast, fixed_margin,
-                conformal_upper, conformal_reactive = max(conformal_upper, reactive)
+  leads 1-3     reactive (needed h hours ago), buffer = ceil(1.2 x reactive at lead h),
+                point_forecast, fixed_margin, conformal_upper,
+                conformal_reactive = max(conformal_upper, reactive)
   lead 1 only   fixed_margin_naive, conformal_upper_naive (same rules on the
                 seasonal naive forecast, as a robustness check)
   from logs     llm_agent (lead 1), llm_agent_learning (leads 1-3), scored only
@@ -25,10 +26,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # lets us import src/
 
+import numpy as np
 import pandas as pd
 
 from src.common import ROOT, load_config, load_pools, set_seed
-from src.methods import conformal_reactive, existing_baselines, forecast_methods, reactive
+from src.methods import as_allocation, conformal_reactive, existing_baselines, forecast_methods, reactive
 from src.simulator import score
 
 AGENT_LOGS = [
@@ -46,8 +48,11 @@ def collect_methods(pools, cfg):
     ranges = pd.read_csv(ROOT / "data/processed/ranges.csv")
     for lead in cfg["leads"]:
         react = reactive(pools, lead)
-        if lead > 1:
+        if lead > 1:  # lead 1 versions are the existing baselines above
             methods.append(("reactive", lead, react))
+            # Same rule as the lead-1 buffer; the simulator caps it at the pool max like every method
+            buffer = as_allocation(pools, np.ceil(react["gpus"] * cfg["baselines"]["buffer_factor"]))
+            methods.append(("buffer", lead, buffer))
         fm = forecast_methods(ranges, pools, cfg, lead)
         fm["conformal_reactive"] = conformal_reactive(fm["conformal_upper"], react)
         methods += [(name, lead, alloc) for name, alloc in fm.items()]
