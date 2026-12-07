@@ -1,0 +1,81 @@
+{
+  "seed": 42,
+  "data_file": "data/processed/pools_needed.csv",
+
+  "hours": {
+    "first": 0,
+    "last": 167,
+    "train": [0, 95],
+    "test": [96, 167],
+    "test_days": [[96, 119], [120, 143], [144, 167]],
+    "lstm_scaler": [0, 71],
+    "lstm_train_last_target": 59,
+    "lstm_validation": [60, 71],
+    "calibration": [72, 95]
+  },
+
+  "leads": [1, 2, 3],
+
+  "pools": {
+    "6eeb548f_31598c9e": {"pattern": "daily cycle", "max_gpus": 23, "capacity": 11.086527},
+    "6eeb548f_a4c9b5cf": {"pattern": "daily cycle", "max_gpus": 160, "capacity": 5.801685},
+    "986b967e_4d23f9cb": {"pattern": "switches on and off", "max_gpus": 80, "capacity": 3.091703},
+    "986b967e_645891f5": {"pattern": "switches on and off", "max_gpus": 440, "capacity": 9.869458},
+    "986b967e_a4c9b5cf": {"pattern": "switches on and off", "max_gpus": 320, "capacity": 2.232823}
+  },
+  "min_gpus": 1,
+
+  "cost": {"shortfall_weight": 5, "idle_weight": 1},
+
+  "baselines": {"reactive_shift": 1, "yesterday_shift": 24, "buffer_factor": 1.2},
+
+  "sensitivity": {"capacity_factors": [0.8, 1.0, 1.2]},
+
+  "lstm": {
+    "window": 24,
+    "hidden_size": 32,
+    "num_layers": 1,
+    "learning_rate": 0.001,
+    "batch_size": 32,
+    "max_epochs": 300,
+    "patience": 10,
+    "seasonal_period": 24
+  },
+
+  "uncertainty": {
+    "margin_percentile": 90,
+    "alpha_target": 0.1,
+    "alpha_start": 0.1,
+    "gamma": 0.05,
+    "alpha_min": 0.001,
+    "alpha_max": 0.999
+  },
+
+  "agent": {
+    "model": "llama3.1:8b",
+    "fallback_model": "llama3.2:3b",
+    "max_avg_seconds": 5,
+    "timing_decisions": 5,
+    "temperature": 0,
+    "seed": 42,
+    "num_predict": 120,
+    "max_retries": 2,
+    "known_hours_shown": 3,
+    "first_check_pool": "986b967e_4d23f9cb",
+    "first_check_hours": 5
+  },
+
+  "learning": {
+    "memory_size": 5,
+    "reflection_idle_threshold": 0.3,
+    "max_lessons": 3,
+    "reflection_max_words": 40,
+    "reflection_num_predict": 80
+  },
+
+  "verification": {
+    "big_change_threshold": 0.5,
+    "repeat_pools": ["6eeb548f_31598c9e", "986b967e_4d23f9cb"],
+    "repeat_hours": 24
+  }
+}
