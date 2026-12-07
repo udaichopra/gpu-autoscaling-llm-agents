@@ -35,11 +35,25 @@
     "window": 24,
     "hidden_size": 32,
     "num_layers": 1,
-    "learning_rate": 0.001,
+    "spec_learning_rate": 0.001
+  },
+
+  "lag_model": {
+    "mlp_hidden": 16
+  },
+
+  "training": {
+    "learning_rate": 0.01,
     "batch_size": 32,
     "max_epochs": 300,
-    "patience": 10,
-    "seasonal_period": 24
+    "patience": 10
+  },
+
+  "forecaster": {
+    "seasonal_period": 24,
+    "candidates": ["lstm", "lag_linear", "lag_mlp"],
+    "selection_rule": "lowest mean validation MSE (scaled demand, targets 60-71) over leads 1-3",
+    "chosen": "lag_mlp"
   },
 
   "uncertainty": {
