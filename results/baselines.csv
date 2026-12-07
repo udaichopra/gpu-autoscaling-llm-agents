@@ -1,0 +1,6 @@
+method,shortfall_hours,shortfall_gpu_hours,idle_gpu_hours,total_gpu_hours
+reactive,97,1099.0,1545.0,14130.0
+yesterday,78,723.0,11372.0,24333.0
+buffer,41,317.0,3791.0,17158.0
+alibaba,0,0.0,47274.0,60958.0
+hindsight,0,0.0,0.0,13684.0
