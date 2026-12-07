@@ -1,0 +1,51 @@
+pool,target_hour,lead,mode,pattern,hour_of_day,forecast_gpus,range_type,range_low,range_high,latest_known_hour,needed_1,needed_2,needed_3,previous_decision,pool_max,fallback_gpus,model,prompt,gpus,llm_gpus,reason,raw_reply,invalid_replies,fallback,clipped,seconds
+986b967e_4d23f9cb,96,1,nolearn,switches on and off,0,42,fixed,30,53,95,38,34,44,none,80,53,llama3.1:8b,"- Pool: 986b967e_4d23f9cb (traffic pattern: switches on and off)
+- Deciding for hour of day 0, 1 hour(s) ahead
+- Forecast GPUs needed: 42
+- Uncertainty range in GPUs: 30 to 53
+- GPUs actually needed in the last 3 known hours: 38, 34, 44
+- Your previous decision: none
+- Allowed range: 1 to 80",53,53,Maximum forecasted value to ensure no SLA violations,"{
+  ""gpus"": 53,
+  ""reason"": ""Maximum forecasted value to ensure no SLA violations""
+}",0,0,0,1.2419471740722656
+986b967e_4d23f9cb,97,1,nolearn,switches on and off,1,36,fixed,24,47,96,34,44,34,53,80,47,llama3.1:8b,"- Pool: 986b967e_4d23f9cb (traffic pattern: switches on and off)
+- Deciding for hour of day 1, 1 hour(s) ahead
+- Forecast GPUs needed: 36
+- Uncertainty range in GPUs: 24 to 47
+- GPUs actually needed in the last 3 known hours: 34, 44, 34
+- Your previous decision: 53
+- Allowed range: 1 to 80",40,40,"Forecasted 36 with 24-47 uncertainty, previous decision was 53, and actual usage was 34, 44, 34","{
+  ""gpus"": 40,
+  ""reason"": ""Forecasted 36 with 24-47 uncertainty, previous decision was 53, and actual usage was 34, 44, 34""
+}",0,0,0,1.240952968597412
+986b967e_4d23f9cb,98,1,nolearn,switches on and off,2,35,fixed,23,46,97,44,34,33,40,80,46,llama3.1:8b,"- Pool: 986b967e_4d23f9cb (traffic pattern: switches on and off)
+- Deciding for hour of day 2, 1 hour(s) ahead
+- Forecast GPUs needed: 35
+- Uncertainty range in GPUs: 23 to 46
+- GPUs actually needed in the last 3 known hours: 44, 34, 33
+- Your previous decision: 40
+- Allowed range: 1 to 80",40,40,Forecast is within previous decision's uncertainty range,"{
+  ""gpus"": 40,
+  ""reason"": ""Forecast is within previous decision's uncertainty range""
+}",0,0,0,0.7882859706878662
+986b967e_4d23f9cb,99,1,nolearn,switches on and off,3,41,fixed,30,53,98,34,33,47,40,80,54,llama3.1:8b,"- Pool: 986b967e_4d23f9cb (traffic pattern: switches on and off)
+- Deciding for hour of day 3, 1 hour(s) ahead
+- Forecast GPUs needed: 41
+- Uncertainty range in GPUs: 30 to 53
+- GPUs actually needed in the last 3 known hours: 34, 33, 47
+- Your previous decision: 40
+- Allowed range: 1 to 80",53,53,Safety margin to account for uncertainty and recent high usage,"{
+  ""gpus"": 53,
+  ""reason"": ""Safety margin to account for uncertainty and recent high usage""
+}",0,0,0,0.8298971652984619
+986b967e_4d23f9cb,100,1,nolearn,switches on and off,4,38,fixed,26,49,99,33,47,42,53,80,50,llama3.1:8b,"- Pool: 986b967e_4d23f9cb (traffic pattern: switches on and off)
+- Deciding for hour of day 4, 1 hour(s) ahead
+- Forecast GPUs needed: 38
+- Uncertainty range in GPUs: 26 to 49
+- GPUs actually needed in the last 3 known hours: 33, 47, 42
+- Your previous decision: 53
+- Allowed range: 1 to 80",49,49,Choosing the upper bound of the uncertainty range to ensure no SLA violations,"{
+  ""gpus"": 49,
+  ""reason"": ""Choosing the upper bound of the uncertainty range to ensure no SLA violations""
+}",0,0,0,0.9195458889007568

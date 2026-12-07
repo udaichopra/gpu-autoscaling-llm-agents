@@ -1,0 +1,12 @@
+{
+  "model": "llama3.1:8b",
+  "digest": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e",
+  "ollama_version": "0.40.21",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "num_predict": 120
+  },
+  "format": "json",
+  "reflection_num_predict": 80
+}
