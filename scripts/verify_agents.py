@@ -5,6 +5,9 @@ For each agent run it counts:
   - invalid replies (not usable JSON) and fallbacks to the conformal upper bound
   - decisions outside the uncertainty range shown in the prompt (in GPUs)
   - decisions that changed by more than 50% from the previous hour
+  - stickiness: the share of decisions equal to the agent's own previous
+    decision (each pool's first hour has none and is left out), next to how
+    often the GPUs needed stayed the same from one hour to the next
   - reasons that mention information the prompt didn't give: numbers that
     aren't in the prompt (or the decision itself), or words like "weekend".
     This is a rough flag for a human to read, nothing is changed.
@@ -32,7 +35,7 @@ sys.path.insert(0, str(ROOT_DIR))
 
 import pandas as pd
 
-from src.common import ROOT, load_config
+from src.common import ROOT, load_config, load_pools
 
 RUNS = [
     ("llm_agent", 1, "results/agent_log_nolearn.csv"),
@@ -59,7 +62,7 @@ def unsupported(text, allowed_numbers):
     return ", ".join([f"number {n}" for n in extra_numbers] + [f"word '{w}'" for w in words])
 
 
-def verify_run(method, lead, log, reflections, cfg):
+def verify_run(method, lead, log, reflections, cfg, pools):
     log = log.sort_values(["pool", "target_hour"]).reset_index(drop=True)
     flagged = []
 
@@ -84,6 +87,13 @@ def verify_run(method, lead, log, reflections, cfg):
     previous = log.groupby("pool")["gpus"].shift(1)
     big_change = (log["gpus"] - previous).abs() > cfg["verification"]["big_change_threshold"] * previous
 
+    # Stickiness, using the previous decision exactly as the prompt showed it
+    shown_previous = pd.to_numeric(log["previous_decision"], errors="coerce")
+    has_previous = shown_previous.notna()
+    needed = pools.set_index(["pool", "hour"])["gpus_needed"]
+    needed_now = needed.reindex(list(zip(log["pool"], log["target_hour"]))).to_numpy()
+    needed_before = needed.reindex(list(zip(log["pool"], log["target_hour"] - 1))).to_numpy()
+
     # The lead-time rule, checked again from what was logged
     lead_ok = bool((log["latest_known_hour"] == log["target_hour"] - log["lead"]).all())
     if reflections is not None and len(reflections):
@@ -98,6 +108,9 @@ def verify_run(method, lead, log, reflections, cfg):
         "below_range_low": int((log["gpus"] < log["range_low"]).sum()),
         "above_range_high": int((log["gpus"] > log["range_high"]).sum()),
         "changed_over_50pct": int(big_change.sum()),
+        "decisions_with_previous": int(has_previous.sum()),
+        "share_same_as_previous_decision": (log["gpus"][has_previous] == shown_previous[has_previous]).mean(),
+        "share_needed_same_as_previous_hour": (needed_now[has_previous] == needed_before[has_previous]).mean(),
         "reasons_flagged": sum(1 for f in flagged if f["kind"] == "reason"),
         "lessons": 0 if reflections is None else len(reflections),
         "lessons_flagged": lessons_flagged,
@@ -125,6 +138,7 @@ def repeatability(cfg):
 
 def main():
     cfg = load_config()
+    pools = load_pools(cfg)
     rows, flagged = [], []
     for method, lead, path in RUNS:
         log_path = ROOT / path
@@ -133,7 +147,7 @@ def main():
             continue
         refl_path = log_path.with_name(log_path.name.replace("agent_log", "agent_reflections"))
         reflections = pd.read_csv(refl_path) if refl_path.exists() else None
-        row, f = verify_run(method, lead, pd.read_csv(log_path), reflections, cfg)
+        row, f = verify_run(method, lead, pd.read_csv(log_path), reflections, cfg, pools)
         rows.append(row)
         flagged += f
 
