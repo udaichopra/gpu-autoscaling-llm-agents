@@ -46,6 +46,13 @@ def existing_baselines(pools, cfg):
     }
 
 
+def conformal_reactive(conformal, reactive_alloc):
+    """No-LLM rule that also looks at recent demand ("system state"): run the
+    larger of the conformal upper bound and what was needed h hours ago."""
+    both = conformal.merge(reactive_alloc, on=["pool", "hour"], suffixes=("_conf", "_react"), validate="one_to_one")
+    return as_allocation(both, np.maximum(both["gpus_conf"], both["gpus_react"]))
+
+
 def forecast_methods(ranges, pools, cfg, lead):
     """point_forecast, fixed_margin and conformal_upper at one lead time.
 
