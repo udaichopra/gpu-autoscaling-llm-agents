@@ -3,6 +3,10 @@
 CP493 Directed Research Project, Wilfrid Laurier University, Fall 2026
 Student: Udai Chopra | Supervisor: Dr. Mustafa Daraghmeh
 
+- Repository: https://github.com/udaichopra/gpu-autoscaling-llm-agents
+- Project board: https://github.com/users/udaichopra/projects/2
+- Paper: `paper/main.tex`
+
 ## Overview
 
 AI services such as LLM chatbots run on expensive GPU servers, and demand for them changes constantly.
