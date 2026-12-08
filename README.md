@@ -17,8 +17,8 @@ can choose the safety margin adaptively and learn from its own decisions.
 For each pool, each test hour (hours 96-167, the last three days of the week) and each lead time h, the framework runs one loop. A decision for hour t may only use data up to hour t - h.
 
 1. **Predict:** a small neural network (`lag_mlp`, one model per lead time, shared by the five pools) forecasts GPU demand h hours ahead. It is trained once on targets up to hour 59, with early stopping on validation targets 60-71, and is never retrained.
-2. **Range:** conformal prediction turns the forecast into an uncertainty range. The fixed range uses the 90th percentile of absolute errors on calibration hours 72-95. The adaptive range (adaptive conformal inference) widens or narrows as test errors become known.
-3. **Decide:** the LLM agent (`llama3.1:8b`, run locally with Ollama) sees the forecast and range in GPUs, the GPUs needed in the last 3 known hours, its previous decision and the pool's limits, and replies with a GPU count directly.
+2. **Range:** conformal prediction turns the forecast into an uncertainty range. The fixed range uses the 90th percentile of absolute errors on calibration targets 72 through 96 - h, inclusive, for lead h (72-95 at lead 1), so only errors already known at the first test decision are used. The adaptive range (adaptive conformal inference) widens or narrows as test errors become known.
+3. **Decide:** the LLM agent (`llama3.1:8b`, run locally with Ollama) sees the pool's traffic pattern, the hour of day and lead time, the forecast and range in GPUs, the GPUs needed in the last 3 known hours, its previous decision and the pool's limits, and replies with a GPU count directly.
 4. **Check:** the reply is parsed and the GPU count is clipped to the pool limits (1 to the pool max). If the reply is still invalid after 2 retries, the upper end of the adaptive range is used instead.
 5. **Observe and score:** a simulator replays the real hour from the trace. Cost = 5 x shortfall GPU-hours + 1 x idle GPU-hours.
 6. **Learn (learning agent only):** the agent is shown its last 5 outcomes in the pool and up to 3 short lessons it wrote after earlier mistakes, and it sees the adaptive range instead of the fixed one. "Recalibration" means only this adaptive conformal range; the forecaster itself is not retrained.
@@ -59,11 +59,17 @@ output token sizes, GPU count, and response latency.
 
 - Source: https://github.com/alibaba/clusterdata
 - The data is not stored in this repository.
-- Please cite the original paper, "Model-as-a-Service in the Wild" (USENIX ATC '26), when using this dataset.
+- Please cite the original paper, "Model-as-a-Service in the Wild: Characterizing Production LLM Inference Clusters at Scale" (Zheng et al., ACM SIGOPS ATC 2026), when using this dataset.
 
 ## Status
 
-The experiments for RQ1-RQ3 are complete. The LLM agent runs are saved in `results/`, and every results table, figure and `results/summary.txt` can be rebuilt from them with `bash scripts/run_all.sh --skip-llm` (no LLM needed). The final paper is being written.
+The experiments for RQ1-RQ3 are complete. The LLM agent runs are saved in `results/`, and every results table, figure and `results/summary.txt` can be rebuilt from them with `bash scripts/run_all.sh --skip-llm` (no LLM needed). The final paper is in `paper/main.tex` (IEEE conference format; it uses the figures in `results/figures/`).
+
+## Paper
+
+- Source: `paper/main.tex`, written with the IEEE conference template (IEEEtran).
+- Figures are stored in `results/figures/`. `main.tex` sets `\graphicspath{{./}{../results/figures/}}`, so it finds them from the repository and also in Overleaf when the figures are uploaded next to `main.tex`.
+- To build, run `pdflatex main.tex` twice from the `paper/` folder (the second run resolves cross-references).
 
 ## Future Work
 

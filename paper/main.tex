@@ -1,0 +1,370 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\graphicspath{{./}{../results/figures/}}
+
+\begin{document}
+
+\title{Uncertainty-Aware Auto-Scaling for GPU Servers Using LLM Decision Agents}
+
+\author{\IEEEauthorblockN{Udai Chopra}
+\IEEEauthorblockA{\textit{Department of Physics and Computer Science} \\
+\textit{Wilfrid Laurier University}\\
+Waterloo, Ontario, Canada}
+}
+
+\maketitle
+
+\begin{abstract}
+Cloud providers serving large language models (LLMs) must decide ahead of time how many GPUs to keep running, and most auto-scalers handle forecast uncertainty with a fixed, hand-tuned safety margin. This paper studies whether an LLM decision agent that receives a demand forecast together with an adaptive uncertainty range can make better allocation decisions, and whether it improves when it learns from its own outcomes. Five GPU pools from one week of hourly data in Alibaba's 2026 Model-as-a-Service trace were replayed in a trace-driven simulator. A small neural network forecasts demand, adaptive conformal inference maintains the uncertainty range, and a local Llama~3.1 8B model chooses the GPU count each hour, optionally using a memory of recent outcomes and self-written lessons. Across 360 test decisions, the LLM agents cost 27--49\% less than fixed-margin and conformal baselines under a 5:1 shortfall-to-idle cost weighting, but they were short of GPUs in 48 hours compared with 8--15. At a one-hour lead, the agent with adaptive intervals, memory and reflection had 24\% lower weighted cost than the fixed-interval agent without learning, and both had 48 shortfall hours, although the effect varied across pools. A simple rule that adds 20\% to the latest observed need had the lowest weighted cost of all practical methods evaluated at each of the three lead times. The results suggest that LLM agents can avoid the over-provisioning of wide uncertainty margins, but on this trace they do not yet outperform well-chosen heuristics.
+\end{abstract}
+
+\begin{IEEEkeywords}
+auto-scaling, GPU provisioning, LLM serving, conformal prediction, LLM agents, cloud resource management
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Large language model services now run on some of the most expensive infrastructure in the cloud. Every request occupies GPU memory and compute, and providers operate these services at very large scale; Alibaba's Model-as-a-Service platform alone spans more than 100,000 GPUs across 56 clusters \cite{zheng2026}. Auto-scaling, the process of adjusting how many servers run as demand changes, is the main tool for keeping responses fast without paying for idle hardware. The problem has been studied for over a decade in general cloud computing \cite{lorido2014}, but LLM serving makes it harder. Starting a new GPU instance can take 6 to 8 minutes in production \cite{stojkovic2025}, and loading a 70-billion-parameter model with standard tools takes over a minute \cite{fu2024}. A scaler that waits for load to rise before acting is therefore late by design, which pushes the field toward prediction.
+
+Prediction alone does not settle how many GPUs to run, because forecasts are wrong some of the time. Recent LLM serving auto-scalers deal with this by adding a safety margin, but the margin is set by hand. Liu and Hu scale to a forecast plus a hand-set multiple of a running error estimate \cite{liuhu2026}, and Chiron keeps a fixed over-provisioning ratio chosen from past traffic spikes \cite{patke2025}. Reinforcement learning (RL) controllers learn allocation policies directly \cite{luo2026,xiao2026}, but they need extensive simulator training and do not use forecasts or their uncertainty. A newer line of work uses LLMs to make or propose resource decisions \cite{bai2026,su2026,sidhu2026}, yet none of these systems asks an LLM to set the safety margin directly from the uncertainty of a demand forecast, and none studies whether such an agent improves by reflecting on its own mistakes. It remains unclear whether the reasoning ability of an LLM adds anything over a well-calibrated statistical margin, or over a simple heuristic.
+
+The purpose of this study was to test that question on real production data. The proposed framework separates prediction from decision-making. A small neural network forecasts GPU demand, adaptive conformal inference \cite{gibbs2021} keeps an uncertainty range around the forecast, and an LLM agent chooses the number of GPUs for each hour. In its learning version, the agent also sees a memory of recent outcomes and short lessons it wrote after earlier mistakes, following the verbal reflection approach of Reflexion \cite{shinn2023}. The study addresses three research questions:
+\begin{itemize}
+\item \textbf{RQ1:} Does an LLM decision agent that adapts the safety margin to forecast uncertainty and system state give a better SLA-violation versus GPU-cost trade-off than fixed-margin and point-forecast auto-scaling?
+\item \textbf{RQ2:} How does decision lead time (1, 2 or 3 hours ahead) affect the performance of reactive, point-forecast, fixed-margin and LLM-guided auto-scaling?
+\item \textbf{RQ3:} Does learning from outcomes (memory, reflection and forecaster recalibration) improve the agent's decisions over time compared with the same agent without learning?
+\end{itemize}
+
+The work makes four contributions: a characterization of GPU allocation in the Alibaba trace, which shows large amounts of GPU time held during hours with no traffic; a reproducible trace-driven evaluation with explicit controls against using future information; an LLM agent that sets GPU allocations from a forecast range and learns from its outcomes; and a comparison against eleven non-LLM methods that includes a negative result. The agents avoided much of the over-provisioning of the conformal and fixed-margin methods and learning reduced their cost, but a simple 20\% buffer on the latest observed need had the lowest weighted cost of all practical methods tested.
+
+The rest of the paper is organized as follows. Section~II reviews related work. Section~III describes the data, framework and experimental design. Section~IV presents the results, Section~V discusses their meaning and limitations, and Section~VI concludes.
+
+\section{Literature Review}
+
+\subsection{Serving LLMs on GPU servers}
+
+LLM requests are uneven in a way that ordinary web requests are not. Inference has a compute-heavy prompt phase followed by a memory-heavy generation phase, and token lengths differ widely between workloads such as coding and conversation \cite{patel2024}. Counting requests is therefore a weak guide to the GPU capacity actually needed. Llumnix improves load balance by migrating requests between instances while they run, but its scaling decisions still rely on load thresholds \cite{sun2024}. Systems such as ServerlessLLM \cite{fu2024} and BlitzScale \cite{zhang2025} shorten model loading considerably, although the BlitzScale authors leave the question of when and how much to scale to future work. Faster startup reduces the cost of a late decision but does not remove the need to decide in advance.
+
+\subsection{Predictive and uncertainty-aware auto-scaling}
+
+Forecasting lets a system add capacity before demand arrives. SageServe used hourly ARIMA forecasts to cut GPU-hours by about 25\% compared with a reactive policy that scales at 70\% utilization \cite{jaiswal2025}, and PreServe forecast token demand in 10-minute windows with an LSTM \cite{jiang2025}. Outside LLM serving, Google's Autopilot set resources from historical usage percentiles \cite{rzadca2020}. These systems act on a single forecast value or a fixed rule, without modelling how uncertain the prediction is.
+
+A smaller group of studies does account for uncertainty. MagicScaler produced forecasts with quantified uncertainty for cloud clusters and reduced quality-of-service loss to 11.7\% of a reactive baseline at about 1.2\% more cost \cite{pan2023}. For LLM serving, Chiron keeps a fixed over-provisioning ratio \cite{patke2025}. Liu and Hu scale each demand dimension to its prediction plus $\beta$ times an uncertainty term that is updated online, but the multiplier $\beta$ is hand-set and the resulting margin carries no coverage guarantee \cite{liuhu2026}. Ramani and Tantawi model LLM serving latency with a queueing model and re-estimate arrival rates at each interval rather than forecasting demand \cite{ramani2026}.
+
+Adaptive conformal inference (ACI) offers a principled way to keep prediction ranges calibrated over time. After each observation it adjusts the target miscoverage level depending on whether the true value fell inside the range, and it guarantees the intended long-run coverage even under distribution shift \cite{gibbs2021}. BACC recently applied conformal calibration and an ACI-style risk update to horizontal auto-scaling of serverless functions on Azure traces \cite{liu2026bacc}. To our knowledge, adaptive conformal ranges have not yet been used to scale GPU pools for LLM serving, or as input to an LLM decision-maker.
+
+\subsection{Learning-based controllers and LLM agents}
+
+RL has a long history in cloud auto-scaling \cite{lorido2014}. Luo et al. trained a recurrent RL policy that rebalances prefill and decode GPU pools and lowered average GPU occupancy compared with grid-searched threshold heuristics while meeting the same latency targets \cite{luo2026}, and SplitScaling used Soft Actor-Critic to cut instances by about 25\% against the best static configuration in simulation \cite{xiao2026}. These controllers learn from experience, but they depend on long simulator training, act as black boxes, and use neither forecasts nor uncertainty estimates.
+
+LLMs have more recently been used as decision-makers. ORACL applies chain-of-thought reasoning to recommend scaling actions for microservices, guided by an external forecaster and a rule-based safety check \cite{bai2026}. SAIR treats an LLM as an in-context RL controller for GPU inference pipelines, retrieving past episodes and their rewards from memory, but it uses current metrics rather than forecasts \cite{su2026}. Koi, the closest work found, plans multi-cloud LLM inference fleets: an LLM proposes candidate deployments and causal hypotheses, deterministic code selects the plan, uncertainty comes from empirical error quantiles, and beliefs are updated from telemetry \cite{sidhu2026}. Reflexion showed more generally that language agents can improve without retraining by writing reflections on their own mistakes \cite{shinn2023}.
+
+\subsection{Synthesis and research gap}
+
+Table~\ref{tab:lit} compares the closest studies on four features. The literature agrees that LLM demand depends on token length, that reactive scaling is too slow when instances take minutes to start, and that forecasting and uncertainty both help. What remains open is the combination: uncertainty-aware LLM-serving scalers rely on hand-tuned margins, adaptive conformal methods have been applied to general serverless scaling, and LLM agents either act on current metrics or propose plans that other code selects. No study we found has an LLM set the safety margin directly from demand-forecast uncertainty while learning from the outcomes of its own decisions. This study targets that combination.
+
+\begin{table}[t]
+\caption{Comparison with the closest related work}
+\label{tab:lit}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lcccc}
+\toprule
+Work & Uncertainty & LLM decides & Learns & LLM/GPU \\
+\midrule
+SageServe \cite{jaiswal2025} & No & No & No & Yes \\
+Chiron \cite{patke2025} & Fixed ratio & No & No & Yes \\
+Liu \& Hu \cite{liuhu2026} & Hand-tuned & No & No & Yes \\
+MagicScaler \cite{pan2023} & Yes & No & No & No \\
+BACC \cite{liu2026bacc} & Conformal & No & Online & No \\
+RL \cite{luo2026,xiao2026} & No & No & RL & Yes \\
+ORACL \cite{bai2026} & Partial & Yes & No & No \\
+SAIR \cite{su2026} & No & Yes & In-context & GPU only \\
+Koi \cite{sidhu2026} & Quantiles & Proposes & Beliefs & Yes \\
+\textbf{This work} & \textbf{Adaptive} & \textbf{Yes} & \textbf{Reflection} & \textbf{Yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methodology}
+
+\subsection{Dataset and workload characterization}
+
+The data used for this study come from Alibaba's public cluster-trace-v2026-maas \cite{zheng2026}, specifically the \texttt{app\_metrics} table. It contains 7,401 rows covering one week at hourly resolution (hours 0 to 167). Each row records one metric for one application, GPU type and serving role, including a normalized request rate (\texttt{qps\_norm}, scaled by Alibaba to hide absolute traffic), the GPU count, and average input and output tokens. Only two of the four applications report both traffic and GPU count, so the data were grouped by application and GPU type into pools. One pool was excluded because its metrics came from overlapping series that could not be separated. Table~\ref{tab:pools} lists the five remaining pools, which give 840 pool-hours.
+
+\begin{table}[t]
+\caption{GPU pools used in the study}
+\label{tab:pools}
+\centering
+\small
+\begin{tabular}{llr}
+\toprule
+Pool (application / GPU type) & Traffic pattern & Max GPUs \\
+\midrule
+6eeb / 31598c9e & Daily cycle & 23 \\
+6eeb / a4c9b5cf & Daily cycle & 160 \\
+986b / 4d23f9cb & On and off & 80 \\
+986b / 645891f5 & On and off & 440 \\
+986b / a4c9b5cf & On and off & 320 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two 6eeb pools follow a regular daily cycle. The three 986b pools switch between long stretches of traffic and long stretches of none, and their on and off periods do not start at the same time each day. In those three pools, traffic was zero for 81 of the 168 hours, yet the GPUs stayed allocated throughout (Fig.~\ref{fig:pool}). These idle hours amount to 55,884 GPU-hours, about 38\% of all GPU time across the five pools, which suggests a fixed or minimum-capacity allocation policy and leaves clear room for prediction.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{pool_986b967e_4d23f9cb.png}
+\caption{Pool 986b / 4d23f9cb over the week: normalized traffic (top), GPUs allocated by Alibaba (middle) and average tokens per request (bottom). The pool keeps 80 GPUs during long periods with no traffic.}
+\label{fig:pool}
+\end{figure}
+
+\subsection{Capacity model and metrics}
+
+The trace does not say how many GPUs each hour actually needed, and Alibaba's own allocation cannot serve as the answer because much of it was idle. A capacity model was therefore built on one stated assumption: in the training hour with the highest demand per GPU, each pool had just enough GPUs. Demand in pool $p$ and hour $t$ is
+\begin{equation}
+D_{p,t} = q_{p,t} \times (\mathit{in}_{p,t} + \mathit{out}_{p,t}),
+\end{equation}
+where $q$ is the normalized request rate and $\mathit{in}$ and $\mathit{out}$ are average input and output tokens, so that long requests count as more work than short ones. Seven hours with traffic but missing token data were filled from the nearest earlier hour in the same pool. Per-GPU capacity is $C_p = \max_{t \le 95} D_{p,t}/G_{p,t}$, where $G$ is Alibaba's GPU count, and the GPUs needed are $N_{p,t} = \max(1, \lceil D_{p,t}/C_p \rceil)$. Under this model the pools needed on average about 36\% of the GPUs Alibaba allocated over the week. Because the model assumes GPUs can run at full load every hour, this is an upper bound on possible savings.
+
+Every method is scored against $N_{p,t}$ over the test hours. A shortfall hour is an hour in which a method allocated fewer GPUs than needed and serves as the proxy for an SLA violation. Shortfall GPU-hours sum the missing GPUs, idle GPU-hours sum the extra GPUs, and utilization is the share of allocated GPU-hours that served demand. The primary metric combines the two kinds of error:
+\begin{equation}
+\text{cost} = 5 \times \text{shortfall GPU-hours} + \text{idle GPU-hours},
+\end{equation}
+weighting a missing GPU five times as heavily as an idle one because an SLA violation is more damaging than wasted capacity. Section~IV-D examines how the conclusions change under other weights.
+
+\subsection{Experimental design}
+
+The week was split chronologically. Hours 0--95 (four days) are used for training and calibration, and hours 96--167 (three days) are held out for testing, giving 72 hours $\times$ 5 pools $=$ 360 decisions per method. Each decision for hour $t$ is made $h$ hours in advance, with lead time $h \in \{1, 2, 3\}$, and may use only information from hours up to $t-h$. Since the data are hourly, lead time stands in for model startup delay. This rule is enforced by assertions wherever forecasts, ranges and agent prompts are built, and a sanity-check script rebuilds every input before the agent runs and counts these checks. One input falls outside the time-stamped checks: per-GPU capacity is estimated from hours 0--95, so at leads 2 and 3 the first one or two decisions in each pool are made before that window closes. In every pool the hour that sets capacity occurred by hour 69 and the pool maximum was reached at hour 0, so this did not change any value used in the runs.
+
+All methods are replayed in the same trace-driven simulator, which clips each allocation to between one GPU and the pool's maximum and computes the metrics overall, per pool and per test day. Before any new method was added, the simulator reproduced the baseline results from the earlier progress reports exactly. The buffer rule was then capped at the pool maximum like every other method, which removed 168 idle GPU-hours from its earlier figures and left its shortfall unchanged.
+
+\subsection{Demand forecaster}
+
+Three forecasters were trained in PyTorch, with one model per lead time shared across all pools: a one-layer LSTM with 32 hidden units that reads the previous 24 hours of demand, a linear model, and a multilayer perceptron with one hidden layer of 16 units. The two lag models use only demand 24 hours earlier, demand at the latest known hour $t-h$, the hour of day encoded as sine and cosine, and a one-hot pool indicator. All candidates were trained on targets up to hour 59 with early stopping on targets 60--71, using the same settings (learning rate 0.01, batch size 32, patience 10, seed 42), with demand scaled per pool using statistics from hours 0--71. The model with the lowest mean validation error across the three leads was chosen, and calibration and test hours were not used to make the choice. The lag models were added as candidates after the LSTM was found to trail a seasonal naive forecast on calibration hours, and the validation window is only 12 hours per pool, so the choice rests on limited data. The lag MLP was selected (mean validation MSE 0.134, against 0.165 for the LSTM and 0.261 for the linear model) and is used by every forecast-based method and by both agents.
+
+\subsection{Uncertainty ranges}
+
+Two ranges are built around each forecast $\hat{D}$. The fixed range uses the 90th percentile $q$ of absolute forecast errors on calibration targets 72 to $96-h$, so that only errors known before the first test decision are used, and stays constant: $[\max(0,\hat{D}-q),\ \hat{D}+q]$. The adaptive range follows ACI \cite{gibbs2021} with target miscoverage $\alpha^* = 0.1$ and step size $\gamma = 0.05$. At each decision, $q_t$ is the $(1-\alpha_t)$ quantile of all absolute errors known so far. When the actual demand for an earlier target becomes known, a miss is recorded if it exceeded the upper bound, and the level is updated as
+\begin{equation}
+\alpha_{t+1} = \alpha_t + \gamma\,(\alpha^* - \mathit{err}_t),
+\end{equation}
+clipped to $[0.001, 0.999]$. The range therefore widens after misses and narrows after a run of accurate forecasts. Updates arrive with a delay equal to the lead time, and the implementation uses the plain empirical quantile without the finite-sample correction.
+
+\subsection{LLM decision agent}
+
+The agent uses Llama~3.1 8B, served locally through Ollama with temperature 0, a fixed seed and JSON output. For each pool and test hour it receives the pool's traffic pattern, the hour of day and lead time, the forecast in GPUs, the uncertainty range in GPUs, the GPUs needed in the last three known hours, its own previous decision, and the allowed range from one GPU to the pool maximum. Together, the recent needs and previous decision form the ``system state'' referred to in RQ1. The system message explains that a missing GPU is five times worse than an idle one and asks for a JSON reply containing a GPU count and a one-sentence reason. A safety layer parses the reply, clips it to the pool limits, retries an invalid reply up to twice, and would fall back to the top of the adaptive range if the reply remained invalid. The agent without learning, denoted \textit{LLM agent}, sees the fixed range.
+
+\subsection{Learning loop}
+
+The learning version, denoted \textit{LLM agent + learning}, adds three changes. It sees the adaptive range instead of the fixed one. This interval calibration is what RQ3 refers to as forecaster recalibration; the forecasting model itself is not retrained. It receives a memory of its last five outcomes whose results are known at decision time, each labelled ``short by $x$'', ``idle by $x$'' or ``about right''. After any outcome that was short or idle by more than 30\% of the need, it is asked in a separate call to write a one-sentence lesson, and the three most recent lessons per pool are added to later prompts. A lesson about hour $s$ is used only for decisions made at or after hour $s$. Because the three changes were introduced together, the comparison measures their combined effect.
+
+\subsection{Baselines}
+
+The agents are compared with eleven non-LLM methods. Five simple rules use no forecast: \textit{reactive} allocates what was needed in the latest known hour; \textit{yesterday} copies the need at the same hour on the previous day; \textit{buffer} adds 20\% to the reactive value, rounded up and capped at the pool maximum; \textit{Alibaba} is the allocation recorded in the trace; and \textit{hindsight} uses the exact need, which is impossible in practice but marks the lower bound on cost. Four methods use the forecast without an LLM: \textit{point forecast} allocates the forecast itself; \textit{fixed margin}, in the style of Liu and Hu \cite{liuhu2026}, allocates the top of the fixed range; \textit{conformal} allocates the top of the adaptive range; and \textit{conformal + reactive} takes the larger of the conformal and reactive values. The last method was added because the agents also see recent needs, so it tests whether any advantage of the agents comes from that extra input rather than from the LLM. Two further variants rebuild the fixed-margin and conformal methods on a seasonal naive forecast as a robustness check.
+
+\subsection{Additional analyses and reproducibility}
+
+Three further analyses were run. Capacity sensitivity repeats the baseline comparison with per-GPU capacity scaled by 0.8 and 1.2. A cost-weight sensitivity recomputes cost with shortfall weights from 1 to 30. For RQ3, ``improve'' was defined as lower cost without more shortfall hours, evaluated overall, per test day, per pool, and with a Wilcoxon signed-rank test on paired hourly costs. This rule and the test were set after the agent runs, following the supervisor's approval of the revised question, so the RQ3 analysis should be read as exploratory. Every agent decision, prompt and lesson was logged and checked for invalid replies, out-of-range decisions and statements based on information outside the prompt, and part of the no-learning run was repeated to test whether decisions were reproducible. All parameters are stored in a single configuration file, and one script reruns the full pipeline. The code, configuration and results are available at \url{https://github.com/udaichopra/gpu-autoscaling-llm-agents}.
+
+\section{Results}
+
+\subsection{RQ1: LLM agents versus fixed-margin and point-forecast scaling}
+
+Table~\ref{tab:lead1} reports every method at lead time 1, and Fig.~\ref{fig:tradeoff} plots shortfall hours against total GPU-hours. The two agents were 27--49\% cheaper than the fixed-margin, conformal and conformal + reactive methods. The learning agent's cost was 8,474 against 15,259 for fixed margin and 16,635 for conformal, and it used about a third fewer GPU-hours. The saving came from running fewer GPUs rather than from being safer. Both agents were short of GPUs in 48 hours, against 8 for fixed margin and 15 for conformal. The conformal + reactive method differed from conformal by a single GPU-hour, so recent needs on their own did not help a rule-based method.
+
+\begin{table}[t]
+\caption{Results at lead time 1 (360 test decisions)}
+\label{tab:lead1}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lrrrrr}
+\toprule
+Method & Cost & Short h & Idle GPU-h & Total GPU-h & Util. \\
+\midrule
+Hindsight & 0 & 0 & 0 & 13,684 & 1.00 \\
+Buffer & 5,208 & 41 & 3,623 & 16,990 & 0.79 \\
+Reactive & 7,040 & 97 & 1,545 & 14,130 & 0.89 \\
+LLM agent + learning & 8,474 & 48 & 6,309 & 19,560 & 0.68 \\
+Point forecast & 11,159 & 110 & 5,979 & 18,627 & 0.68 \\
+LLM agent & 11,186 & 48 & 8,916 & 22,146 & 0.60 \\
+Yesterday & 14,987 & 78 & 11,372 & 24,333 & 0.53 \\
+Fixed margin & 15,259 & 8 & 15,014 & 28,649 & 0.48 \\
+Conformal & 16,635 & 15 & 16,280 & 29,893 & 0.46 \\
+Conformal + reactive & 16,636 & 15 & 16,281 & 29,894 & 0.46 \\
+Fixed margin (naive) & 20,671 & 14 & 20,326 & 33,941 & 0.40 \\
+Conformal (naive) & 26,249 & 17 & 25,869 & 39,477 & 0.34 \\
+Alibaba & 47,274 & 0 & 47,274 & 60,958 & 0.22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_b_tradeoff.png}
+\caption{Shortfall hours against total GPU-hours at lead time 1. Methods closer to the bottom-left are both safer and cheaper. Hindsight is a reference and cannot be achieved in practice.}
+\label{fig:tradeoff}
+\end{figure}
+
+The picture changes when simple heuristics are included. The buffer rule had the lowest cost of all practical methods (5,208), and it beat both agents on every measure: fewer shortfall hours (41 against 48), fewer shortfall GPU-hours (317 against 433 and 454) and fewer idle GPU-hours. Reactive scaling was also cheaper than both agents, although it was short in 97 hours. Alibaba's recorded allocation was never short but used about 4.5 times the GPU-hours needed over the test hours.
+
+The agents' advantage over the uncertainty-margin methods was also uneven across pools. The learning agent was cheaper than conformal in three of the five pools, with large savings in the three on/off pools and higher costs in the two daily pools. In pool 6eeb / a4c9b5cf, for example, it cost 2,260 against 1,471 for conformal and was short in 22 hours against 7.
+
+\subsection{RQ2: Effect of decision lead time}
+
+Table~\ref{tab:lead} and Fig.~\ref{fig:lead} show cost at lead times of 1, 2 and 3 hours. Cost rose with lead time for reactive scaling, buffer and the learning agent. The forecast-based methods peaked at lead 2 and partly recovered at lead 3. Buffer had the lowest weighted cost of the methods evaluated at every lead (5,208, 7,336 and 9,284). The learning agent ranked third at lead 2, behind buffer and reactive scaling, and second at lead 3. It had fewer shortfall hours than buffer at both (39 against 56, and 48 against 54), so at longer leads the comparison becomes a trade-off rather than a clear win for either. Its cost rose by 29\% between leads 1 and 3, compared with 64\% for reactive scaling.
+
+\begin{table}[t]
+\caption{Cost (shortfall hours) by lead time}
+\label{tab:lead}
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrr}
+\toprule
+Method & Lead 1 & Lead 2 & Lead 3 \\
+\midrule
+Buffer & 5,208 (41) & 7,336 (56) & 9,284 (54) \\
+Reactive & 7,040 (97) & 9,083 (98) & 11,534 (110) \\
+LLM agent + learning & 8,474 (48) & 10,627 (39) & 10,940 (48) \\
+Point forecast & 11,159 (110) & 14,178 (82) & 13,934 (112) \\
+Fixed margin & 15,259 (8) & 20,380 (9) & 19,054 (10) \\
+Conformal & 16,635 (15) & 21,491 (17) & 17,632 (13) \\
+Conformal + reactive & 16,636 (15) & 22,094 (16) & 18,678 (13) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_c_cost_vs_lead.png}
+\caption{Cost by decision lead time for the methods compared in RQ2.}
+\label{fig:lead}
+\end{figure}
+
+\subsection{RQ3: Learning from outcomes}
+
+Learning reduced the agent's total cost from 11,186 to 8,474 (24\%) with the same number of shortfall hours (48), so it meets the definition of improvement used in this study. Because three changes were made together, this difference belongs to the combined configuration rather than to any single component. Utilization rose from 0.60 to 0.68, and idle GPU-hours fell by 2,607. Table~\ref{tab:rq3} and Fig.~\ref{fig:rq3} show how the difference developed. On the first test day, the learning agent was slightly cheaper but short in more hours (24 against 17), so it did not meet the rule. It improved on days 2 and 3, and most of the gain came on day 2, when its cost was less than half that of the agent without learning. Its running total stayed below the other agent's from hour 119 to the end of the test period.
+
+\begin{table}[t]
+\caption{RQ3: cost (shortfall hours) with and without learning}
+\label{tab:rq3}
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+Period & LLM agent & LLM agent + learning \\
+\midrule
+Day 1 (hours 96--119) & 4,767 (17) & 4,687 (24) \\
+Day 2 (hours 120--143) & 4,638 (15) & 2,204 (12) \\
+Day 3 (hours 144--167) & 1,781 (16) & 1,583 (12) \\
+\midrule
+All test hours & 11,186 (48) & 8,474 (48) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_d_cost_per_day.png}
+\caption{Cost per test day (left) and cumulative cost over the test hours (right) for the agent with and without learning at lead time 1. The conformal method is shown on the left for reference.}
+\label{fig:rq3}
+\end{figure*}
+
+The effect was not uniform. Learning lowered cost in four of the five pools, but the agent met the full rule in only two, because three pools had more shortfall hours with learning. One pool (986b / a4c9b5cf) accounted for 1,766 of the 2,712 cost reduction. A Wilcoxon signed-rank test on the 306 non-tied hourly pairs gave $p = 0.0011$, with the learning agent cheaper in 169 pairs and more expensive in 137. Tested separately, two pools favoured learning ($p = 0.0027$ and $p = 0.0003$), two showed no significant difference ($p \approx 0.07$--$0.08$), and in pool 6eeb / 31598c9e learning was significantly worse ($p < 0.0001$; total cost 182 higher). These five tests are not corrected for multiple comparisons, and the pooled test treats hours as independent even though demand and the agent's memory carry over from hour to hour, so the $p$-values should be read as a rough guide.
+
+\subsection{Forecasting, uncertainty and robustness}
+
+The lag MLP improved on a seasonal naive forecast (same hour yesterday) on test hours, with a mean absolute error of 95.9 against 173.9 demand units at lead 1, but it was worse on the calibration hours (77.8 against 61.9). Measured against the upper bound only, the fixed and adaptive ranges covered about 95\% of test hours, above the 90\% target. Counting both bounds, however, two-sided coverage was only 73--84\%, and actual demand fell below the lower bound in 10--23\% of test hours. In the three on/off pools the forecast's bias changed direction: actual demand exceeded the forecast in 46--96\% of calibration hours but only 7--21\% of test hours. The adaptive update counts only misses above the upper bound, so it did not correct for this.
+
+The main conclusions held under the robustness checks. With capacity scaled by 0.8 or 1.2, the ranking of the simple baselines by cost and by shortfall hours did not change. Building the fixed-margin and conformal methods on a seasonal naive forecast left their ranking unchanged. Under the cost-weight analysis, the learning agent stayed cheaper than fixed margin while a shortfall GPU-hour was weighted less than 22.7 times an idle one, and cheaper than conformal below a weight of 27.5; for the agent without learning the thresholds were 15.1 and 19.2. No weight made either agent cheaper than buffer, because buffer had both fewer shortfall and fewer idle GPU-hours.
+
+The agents behaved reliably as software. Across 1,440 decisions there were no invalid replies and no fallbacks, every decision respected the lead-time rule, and a repeated run of 48 decisions matched the original exactly. The written explanations were less reliable than the allocations. Some reasons misreported an input; in one case the reason described a range of 13--45 GPUs when the prompt had given 1--45, although the allocation itself was valid. A screening rule flagged 23 reasons for numbers not found in the prompt, but these counts are only a screen and not a full check of accuracy. The agents did not always stay inside the range they were shown: 27 of the no-learning decisions and 44--56 per learning run were above the upper bound. The no-learning agent repeated its previous decision 64.5\% of the time, compared with 36--39\% for the learning runs and 47.6\% for the actual need, which suggests that without feedback the agent tended to hold its allocation rather than follow the forecast.
+
+\section{Discussion}
+
+\subsection{Main findings}
+
+The findings show that an LLM agent given a forecast and an uncertainty range can avoid most of the over-provisioning that wide statistical margins produce, and that it can lower its own cost by learning from outcomes. The answer to RQ1 is therefore partly in the agents' favour: under the chosen weighting they reached a better cost balance than fixed-margin and conformal scaling, at the price of more shortfall hours. For RQ2, every method evaluated cost more at leads 2 and 3 than at lead 1, although the forecast-based methods were cheaper at lead 3 than at lead 2, and the learning agent's cost grew more slowly than that of reactive scaling. For RQ3, learning lowered cost overall and over time, but not in every pool. The same results also show the limit of the approach on this trace. A one-line heuristic that adds 20\% to the latest observed need had a lower weighted cost than every forecast-based method and both agents at lead 1, and than every method evaluated at leads 2 and 3.
+
+\subsection{Interpretation}
+
+One explanation for the agents' advantage over the uncertainty-margin methods is that those methods were too cautious. The fixed and conformal ranges were wide on the on/off pools, where errors are large, so allocating to the top of the range bought a low shortfall count with a large amount of idle capacity. On average the agents allocated well below the top of the range, even though they sometimes went above it, which explains both their lower cost and their higher shortfall count. This also accounts for the cost-weight results: once a missing GPU is weighted roughly 15 to 28 times an idle one, the cautious methods become preferable. The choice of weight therefore matters as much as the method, which is consistent with earlier work that reports the trade-off between reliability and cost explicitly rather than optimizing either one alone \cite{pan2023,liuhu2026}.
+
+The strength of the buffer rule has a simpler explanation. At hourly resolution, demand in these pools changes slowly from one hour to the next, except when traffic switches on or off. The last observed need is therefore a strong predictor, and a fixed 20\% cushion covers most hour-to-hour increases. The forecaster had only 36 training targets per pool, which is too little to learn a daily cycle reliably, and its bias reversed between the calibration and test periods. Every forecast-based method, including both agents, inherited these errors. The agents' recent-needs input may have partly compensated, since it gave them the same information the buffer rule relies on. This suggests that the main bottleneck in this setting was forecast quality and the size of the training data rather than the decision layer.
+
+The RQ3 results are consistent with the idea behind Reflexion \cite{shinn2023}, in which agents improve by recording their mistakes rather than by updating model weights. Here the gains appeared after the first day, once the memory and lessons had accumulated, and the learning agent repeated its previous decision much less often. The mixed per-pool results show the risk of this kind of learning. In the smallest pool, the learning agent both used more GPU-hours and was short more often, so in that case the extra information appears to have added noise rather than useful guidance. A rough screening rule also flagged 397 of the 814 lessons because they contained numbers that did not appear in the prompt. Some of these were valid calculations, such as a margin the agent derived, while others may have been wrong, and the screen can also miss incorrect statements, so the lessons are hard to verify. Compared with RL controllers \cite{luo2026,xiao2026}, the agent needed no training and gave a reason for every decision, although those reasons were not always accurate, and its learning was less consistent and harder to control. Compared with SAIR \cite{su2026} and Koi \cite{sidhu2026}, which use LLMs on current metrics or to propose plans, this study shows that giving an LLM explicit uncertainty information is feasible and lowers cost against margin-based methods, though not enough to beat a strong heuristic.
+
+For practice, the results suggest that LLM agents are better used as a layer that adjusts or explains a sound baseline than as a replacement for one. A promising design would start from a rule such as buffer and let the agent decide when to depart from it, and then test whether those departures lower cost without adding shortfall hours.
+
+\subsection{Limitations and recommendations}
+
+This study was limited by several factors. The capacity model rests on an assumption rather than a measurement, so absolute savings should be read as upper bounds. Rescaling capacity by 20\% in either direction did not change the ranking of the simple baselines, but the forecast-based methods and agents were not rerun under this check. The data cover only five pools over one week, with three test days and a single run of each agent, and the traffic is normalized. Latency could not be simulated, because the trace's time-to-first-token values were measured under Alibaba's own allocations, so shortfall hours were used as a proxy for SLA violations. The uncertainty ranges were not calibrated as two-sided ranges, and the prompt did not state the range's coverage level or the order of the recent needs. The RQ3 comparison changes memory, reflection and interval calibration together and cannot separate their effects, and its evaluation rule was set after the runs. Finally, only one 8B model and one prompt were tested.
+
+Future work should validate the approach on longer traces and additional providers, such as the Azure LLM inference traces, with enough data to train a stronger forecaster. Two-sided or one-sided calibrated ranges that match how the agent uses them should be tested, along with ablations that separate memory, reflection and recalibration. A direct comparison with an RL agent trained on the same data, and with an LLM agent that adjusts a buffer baseline rather than replacing it, would show more clearly where LLM reasoning adds value.
+
+\section{Conclusion}
+
+This study set out to test whether an LLM decision agent that uses forecast uncertainty can make better GPU allocation decisions for LLM serving, and whether it improves by learning from its own outcomes. On one week of Alibaba production data, the agents cost 27--49\% less than the fixed-margin and conformal methods because they avoided over-provisioning, and at a one-hour lead the agent with adaptive intervals, memory and reflection had 24\% lower weighted cost than the fixed-interval agent without learning, with the same number of shortfall hours, although not consistently across pools. A simple 20\% buffer on the latest observed need had the lowest weighted cost of the practical methods evaluated at every lead time. The main lesson is that the value of an LLM decision-maker depends on the quality of the information it receives and on the strength of the baseline it is compared with. LLM agents are a workable way to manage uncertainty in GPU scaling, and their stated reasons make decisions easier to inspect, but on short, strongly autocorrelated traces they are most likely to help as an adjustment to a good heuristic rather than as a replacement for it.
+
+\section*{Acknowledgment}
+
+The author thanks Dr.\ Mustafa Daraghmeh for supervising this directed research project and for guidance on its design and evaluation. The author also thanks Alibaba for making the cluster trace publicly available. AI assistants (Claude) were used to help implement and debug parts of the code and to support drafting and editing; all design decisions, experiments and analysis were reviewed by the author, who takes responsibility for the content.
+
+\begin{thebibliography}{00}
+
+\bibitem{zheng2026} Y. Zheng, L. Yang, Y. Yu, G. Yang, L. Zhang, and M. Yu, ``Model-as-a-Service in the wild: Characterizing production LLM inference clusters at scale,'' in \textit{Proc. 2026 ACM SIGOPS Annual Technical Conference (ATC '26)}, 2026, pp. 1484--1498.
+
+\bibitem{lorido2014} T. Lorido-Botran, J. Miguel-Alonso, and J. A. Lozano, ``A review of auto-scaling techniques for elastic applications in cloud environments,'' \textit{J. Grid Comput.}, vol. 12, no. 4, pp. 559--592, 2014.
+
+\bibitem{stojkovic2025} J. Stojkovic, C. Zhang, \'I. Goiri, J. Torrellas, and E. Choukse, ``DynamoLLM: Designing LLM inference clusters for performance and energy efficiency,'' in \textit{Proc. IEEE Int. Symp. High Performance Computer Architecture (HPCA)}, 2025, pp. 1348--1362.
+
+\bibitem{fu2024} Y. Fu, L. Xue, Y. Huang, A.-O. Brabete, D. Ustiugov, Y. Patel, and L. Mai, ``ServerlessLLM: Low-latency serverless inference for large language models,'' in \textit{Proc. 18th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2024.
+
+\bibitem{liuhu2026} T. Liu and X. Hu, ``Decomposing predictive Kubernetes autoscaling for large language model serving under long startup delays,'' arXiv:2609.20874, 2026.
+
+\bibitem{patke2025} A. Patke, D. Reddy, S. Jha, C. Narayanaswami, Z. Kalbarczyk, and R. Iyer, ``Hierarchical autoscaling for large language model serving with Chiron,'' arXiv:2501.08090, 2025.
+
+\bibitem{luo2026} F. Luo, B. Chen, Q. Luo, L. Xu, T. Zhang, and Z. Wang, ``Learning cost-efficient autoscaling for latency-constrained disaggregated LLM serving,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2026.
+
+\bibitem{xiao2026} W. Xiao, X. Huang, W. Shi, and B. Zhao, ``SplitScaling: Adaptive scaling for disaggregated LLM serving against traffic bursts via DRL,'' in \textit{Proc. 35th Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2026, pp. 5101--5109.
+
+\bibitem{bai2026} H. Bai, M. T. Islam, M. Xu, and R. Buyya, ``ORACL: Optimized reasoning for autoscaling via chain of thought with LLMs for microservices,'' arXiv:2602.05292, 2026.
+
+\bibitem{su2026} J. Su, Y. Zhang, S. Lin, S. Zhao, Y. Zheng, Y. Yang, and W. Zhang, ``SAIR: Cost-efficient multi-stage ML pipeline autoscaling via in-context reinforcement learning,'' arXiv:2601.22397, 2026.
+
+\bibitem{sidhu2026} M. Sidhu, G. Lim, \textit{et al.}, ``Koi: Evidence-guided, self-calibrating planning for multi-cloud, heterogeneous LLM inference fleets,'' arXiv:2610.24355, 2026.
+
+\bibitem{gibbs2021} I. Gibbs and E. Cand\`es, ``Adaptive conformal inference under distribution shift,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 34, 2021.
+
+\bibitem{shinn2023} N. Shinn, F. Cassano, E. Berman, A. Gopinath, K. Narasimhan, and S. Yao, ``Reflexion: Language agents with verbal reinforcement learning,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 36, 2023.
+
+\bibitem{patel2024} P. Patel, E. Choukse, C. Zhang, A. Shah, \'I. Goiri, S. Maleki, and R. Bianchini, ``Splitwise: Efficient generative LLM inference using phase splitting,'' in \textit{Proc. 51st Annu. Int. Symp. Computer Architecture (ISCA)}, 2024, pp. 118--132.
+
+\bibitem{sun2024} B. Sun, Z. Huang, H. Zhao, W. Xiao, X. Zhang, Y. Li, and W. Lin, ``Llumnix: Dynamic scheduling for large language model serving,'' in \textit{Proc. 18th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2024, pp. 173--191.
+
+\bibitem{zhang2025} D. Zhang, H. Wang, Y. Liu, X. Wei, Y. Shan, R. Chen, and H. Chen, ``BlitzScale: Fast and live large model autoscaling with O(1) host caching,'' in \textit{Proc. 19th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2025, pp. 275--293.
+
+\bibitem{jaiswal2025} S. Jaiswal \textit{et al.}, ``SageServe: Optimizing LLM serving on cloud data centers with forecast aware auto-scaling,'' \textit{Proc. ACM Meas. Anal. Comput. Syst.}, vol. 9, no. 3, Art. 61, 2025.
+
+\bibitem{jiang2025} Z. Jiang, Y. Huang, G. Yu, J. Huang, J. Gu, and M. R. Lyu, ``Hierarchical prediction-based management for LMaaS systems,'' arXiv:2504.03702, 2025.
+
+\bibitem{rzadca2020} K. Rzadca \textit{et al.}, ``Autopilot: Workload autoscaling at Google,'' in \textit{Proc. 15th European Conf. Computer Systems (EuroSys)}, 2020.
+
+\bibitem{pan2023} Z. Pan \textit{et al.}, ``MagicScaler: Uncertainty-aware, predictive autoscaling,'' \textit{Proc. VLDB Endow.}, vol. 16, no. 12, pp. 3808--3821, 2023.
+
+\bibitem{ramani2026} V. Ramani and A. N. Tantawi, ``An approximate queueing model of LLM inference serving for SLO-driven autoscaling,'' arXiv:2609.20957, 2026.
+
+\bibitem{liu2026bacc} F. Liu, B. Farkiani, G. Li, and P. Crowley, ``BACC: Budget-aware calibration and control for horizontal autoscaling,'' arXiv:2606.20575, 2026.
+
+\end{thebibliography}
+
+\end{document}
